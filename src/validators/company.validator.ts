@@ -50,6 +50,11 @@ const accessPasswordSchema = z.string().trim().min(6, "debe tener al menos 6 car
 export const createCompanySchema = z
   .object({
     ...companyProfileFields,
+    /** Instructor encargado (obligatorio al crear). */
+    createdByStaffId: z
+      .string({ error: "Selecciona un instructor encargado" })
+      .min(1, "Selecciona un instructor encargado")
+      .uuid("Selecciona un instructor encargado"),
     accessEmail: z
       .string()
       .trim()
@@ -80,6 +85,7 @@ export const companyAccessSchema = z.object({
 
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(2, "debe tener al menos 2 caracteres").optional(),
+  createdByStaffId: z.string().uuid().optional().nullable(),
   rfc: companyProfileFields.rfc,
   employerRepresentative: companyProfileFields.employerRepresentative,
   workersRepresentative: companyProfileFields.workersRepresentative,

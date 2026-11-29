@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import { AppError } from "../errors/app-error";
 import { companyFormsImportService } from "../services/company-forms-import.service";
+import { companyService } from "../services/company.service";
 import { formService } from "../services/form.service";
 import { getStaffScopeFromRequest } from "../shared/auth/staff-scope";
 import {
@@ -17,6 +18,8 @@ function param(req: Request, name: string): string {
 export class FormController {
   async downloadTemplate(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       const key = param(req, "formKey");
       const buffer = await companyFormsImportService.template(
         param(req, "id"),
@@ -29,6 +32,8 @@ export class FormController {
   async importExcel(req: Request, res: Response, next: NextFunction) {
     try {
       if (!req.file) throw new AppError(400, "Selecciona un archivo Excel (.xlsx)", "FILE_REQUIRED");
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       const year =
         parseEvaluationYearQuery(req.body?.evaluationYear) ??
         parseEvaluationYearQuery(req.query.year);
@@ -37,7 +42,7 @@ export class FormController {
           param(req, "id"),
           param(req, "formKey"),
           req.file.buffer,
-          getStaffScopeFromRequest(req).staffId ?? null,
+          scope.staffId ?? null,
           req.body.dryRun !== "false",
           year,
         ),
@@ -63,6 +68,8 @@ export class FormController {
 
   async companyForms(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       res.json(await formService.getCompanyForms(param(req, "id"), parseEvaluationYearQuery(req.query.year)));
     } catch (error) {
       next(error);
@@ -71,6 +78,8 @@ export class FormController {
 
   async employeesFormsSummary(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       const raw = typeof req.query.studentIds === "string" ? req.query.studentIds : "";
       const uuid = /^[0-9a-f-]{36}$/i;
       const ids = raw.split(",").map((s) => s.trim()).filter((s) => uuid.test(s));
@@ -88,6 +97,8 @@ export class FormController {
 
   async companyResults(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       res.json(await formService.companyResults(param(req, "id"), parseEvaluationYearQuery(req.query.year)));
     } catch (error) {
       next(error);
@@ -96,6 +107,8 @@ export class FormController {
 
   async employeeFormDetail(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       res.json(
         await formService.employeeFormDetail(
           param(req, "id"),
@@ -118,6 +131,7 @@ export class FormController {
         ]);
       }
       const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       res.json(
         await formService.updateEmployeeForm(
           param(req, "id"),
@@ -135,6 +149,8 @@ export class FormController {
 
   async setMode(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       const { mode } = formModeSchema.parse(req.body);
       res.json(
         await formService.setMode(
@@ -151,6 +167,8 @@ export class FormController {
 
   async unassign(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       res.json(
         await formService.unassign(
           param(req, "id"),
@@ -167,6 +185,7 @@ export class FormController {
     try {
       const input = createFormAssignmentSchema.parse(req.body);
       const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
       const result = await formService.assign(param(req, "id"), input, scope.staffId ?? null);
       res.status(201).json(result);
     } catch (error) {

@@ -213,14 +213,14 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
   pdf.text("IDENTIFICACIÓN, ANÁLISIS Y PREVENCIÓN", { size: 12, italic: true, after: 4 });
   pdf.text(
     `Fecha de inicio de evaluación: ${up(date(data.evaluationStartedAt))} · Periodo ${data.year}`,
-    { size: 11, color: MUTED, after: 13 },
+    { size: 11, color: MUTED, after: 6 },
   );
-  pdf.text(employeeName, { size: 14, bold: true, color: BLUE, after: 15 });
-  const entityLines = pdf.wrap(`EMPRESA: ${companyName}`, 310, 11);
-  const application = `Fecha de Aplicación: ${up(date(risk?.completedAt ?? clinical?.completedAt ?? null))}`;
-  entityLines.forEach((line, i) => pdf.page.drawText(line, { x: pdf.left, y: pdf.y - 11 - i * 13.2, size: 11, font: regular, color: INK }));
-  pdf.page.drawText(application, { x: pdf.left + pdf.width - regular.widthOfTextAtSize(application, 11), y: pdf.y - 11, size: 11, font: regular, color: INK });
-  pdf.y -= Math.max(1, entityLines.length) * 13.2;
+  pdf.text(`EMPRESA: ${companyName}`, { size: 11, after: 10 });
+  pdf.text(employeeName, { size: 14, bold: true, color: BLUE, after: 8 });
+  pdf.text(
+    `Fecha de Aplicación: ${up(date(risk?.completedAt ?? clinical?.completedAt ?? null))}`,
+    { size: 11, after: 12 },
+  );
   const riskLabel = final ? up(REPORT_RISK_LABEL[final.level]) : "SIN RESULTADO";
   pdf.page.drawText("Nivel de Riesgo:", { x: pdf.left, y: pdf.y - 11, size: 11, font: regular, color: INK });
   pdf.page.drawText(riskLabel, { x: pdf.left + 99, y: pdf.y - 11, size: 11, font: bold, color: final ? RISK[final.level] : MUTED });
@@ -369,20 +369,77 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
 
   const guia5 = FORM_DEFINITIONS.nom035_guia5;
   const guia5Questions = guia5.sections.flatMap((section) => section.questions);
-  const demAnswer = (id: string) => {
-    if (!demographic || !["completed", "partial"].includes(demographic.status)) return "____________________";
+  const demAnswer = (id: string): string | null => {
+    if (!demographic || !["completed", "partial"].includes(demographic.status)) return null;
     const question = guia5Questions.find((item) => item.id === id);
-    if (!question) return "____________________";
+    if (!question) return null;
     const value = reportAnswer(guia5, question, demographic);
-    return !value || value === "Sin respuesta" ? "____________________" : up(value);
+    return !value || value === "Sin respuesta" ? null : up(value);
   };
-  const receptionData = () => {
-    pdf.text("Datos de recepción", { size: 11, bold: true, after: 10 });
-    pdf.text(`• Nombre del trabajador: ${employeeName}`, { size: 11, after: 6 });
-    pdf.text(`• Puesto: ${demAnswer("puesto")}`, { size: 11, after: 6 });
-    pdf.text(`• Área o departamento: ${demAnswer("departamento")}`, { size: 11, after: 6 });
-    pdf.text("• Fecha de entrega: ____________________", { size: 11, after: 22 });
-    pdf.text("Firma del trabajador: ____________________", { size: 11, after: 10 });
+  const downloadDate = up(longDate(data.generatedAt) ?? date(data.generatedAt));
+  const puestoLabel = demAnswer("puesto");
+  const departamentoLabel = demAnswer("departamento");
+  const representativeName = data.company.employerRepresentative?.trim()
+    ? up(data.company.employerRepresentative)
+    : null;
+  const needsReferral = Boolean(
+    clinical?.score?.requiresClinicalAssessment
+    || (final && ["alto", "muy_alto"].includes(final.level))
+    || affectedViolence,
+  );
+  const referralStatus = (data.referral.status ?? data.referralStatus ?? "").trim();
+  const acceptedReferral = ["Canalizado", "En atención", "Alta", "Seguimiento"].includes(referralStatus);
+  const motivoParts: string[] = [];
+  if (clinical?.score?.requiresClinicalAssessment) motivoParts.push("acontecimientos traumáticos severos (Guía I)");
+  if (final && ["alto", "muy_alto"].includes(final.level)) {
+    motivoParts.push(`nivel de riesgo ${REPORT_RISK_LABEL[final.level].toLowerCase()} en ${risk?.key === "nom035_guia2" ? "Guía II" : "Guía III"}`);
+  }
+  if (affectedViolence && violence) {
+    motivoParts.push(`violencia laboral en nivel ${REPORT_RISK_LABEL[violence.level].toLowerCase()}`);
+  }
+  const motivoCanalizacion = motivoParts.length
+    ? motivoParts.join("; ")
+    : "los hallazgos de la evaluación individual";
+  const guiaIResult = clinical?.score?.traumaticEventReported
+    ? "EVENTO TRAUMÁTICO SEVERO DETECTADO"
+    : clinical?.score
+      ? "EVENTO TRAUMÁTICO SEVERO NO DETECTADO"
+      : "SIN RESULTADO DISPONIBLE";
+  const guiaRiskResult = final
+    ? `${risk?.key === "nom035_guia2" ? "Guía II" : "Guía III"}: ${up(REPORT_RISK_LABEL[final.level])} (${final.value} puntos)`
+    : `${risk ? (risk.key === "nom035_guia2" ? "Guía II" : "Guía III") : "Guía II/III"}: SIN RESULTADO DISPONIBLE`;
+  const manifestationAccepted =
+    "Manifiesto que fui informado sobre los motivos de la canalización y la importancia de recibir una valoración psicológica profesional. Asimismo, expreso mi conformidad para recibir los datos y medios proporcionados por la empresa a fin de facilitar mi acceso a dicha atención.";
+  const manifestationDeclined =
+    "Manifiesto que fui informado sobre los motivos de la canalización, la importancia de recibir una valoración psicológica profesional y los medios de atención que la empresa pone a mi disposición. Sin embargo, por decisión personal, expreso que por el momento no deseo recibir dicha atención. Reconozco que he recibido la información correspondiente y que puedo solicitar orientación sobre las alternativas de atención disponibles.";
+  const manifestationText = acceptedReferral ? manifestationAccepted : null;
+  const psychologistName = data.referral.psychologistName?.trim() ? up(data.referral.psychologistName) : null;
+  const psychologistAddress = data.referral.psychologistAddress?.trim() ? up(data.referral.psychologistAddress) : null;
+  const psychologistContact = data.referral.psychologistContact?.trim() ? up(data.referral.psychologistContact) : null;
+  const proposedAttention = data.referral.proposedAt
+    ? up(longDate(data.referral.proposedAt) ?? date(data.referral.proposedAt))
+    : null;
+  const body = { size: 9.5, justify: true as const, after: 7, keepTogether: true };
+  const bullet = { size: 9.5, after: 4 };
+  /** Etiqueta + valor, o línea completa al resto del ancho si no hay dato. */
+  const fieldLine = (label: string, value: string | null, after = 4) => {
+    const size = 9.5;
+    const prefix = `• ${label}: `;
+    const prefixWidth = regular.widthOfTextAtSize(prefix, size);
+    if (value) {
+      pdf.text(`${prefix}${value}`, { size, after });
+      return;
+    }
+    pdf.ensure(size * 1.2 + after);
+    const y = pdf.y - size;
+    pdf.page.drawText(prefix, { x: pdf.left, y, size, font: regular, color: INK });
+    pdf.page.drawLine({
+      start: { x: pdf.left + prefixWidth, y: y - 1 },
+      end: { x: pdf.left + pdf.width, y: y - 1 },
+      thickness: 0.7,
+      color: MUTED,
+    });
+    pdf.y -= size * 1.2 + after;
   };
 
   pdf.newPage();
@@ -409,46 +466,194 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     { size: 11, justify: true, after: 18 },
   );
   pdf.text("Más información: www.gestionach.com", { size: 11, bold: true, color: BLUE, after: 22 });
-  receptionData();
 
+  const signatureTable = () => {
+    // Tabla de firmas (2 columnas), como en la plantilla del Doc.
+    const inset = 10;
+    const headerSize = 9;
+    const bodySize = 8.5;
+    const headerHeight = 28;
+    const signGap = 42;
+    const lineGap = 16;
+    const colWidth = pdf.width / 2;
+    const leftLines: Array<string | null> = [employeeName, puestoLabel, downloadDate];
+    const rightLines: Array<string | null> = [representativeName, downloadDate];
+    const rowCount = Math.max(leftLines.length, rightLines.length);
+    const bodyHeight = signGap + rowCount * lineGap + 10;
+    const totalHeight = headerHeight + bodyHeight;
+    pdf.ensure(totalHeight + 8);
+
+    const top = pdf.y;
+    const bodyTop = top - headerHeight;
+    const bottom = top - totalHeight;
+
+    pdf.page.drawRectangle({
+      x: pdf.left, y: bottom, width: pdf.width, height: totalHeight,
+      borderColor: LINE, borderWidth: 0.8,
+    });
+    pdf.page.drawLine({
+      start: { x: pdf.left, y: bodyTop },
+      end: { x: pdf.left + pdf.width, y: bodyTop },
+      thickness: 0.8,
+      color: LINE,
+    });
+    pdf.page.drawLine({
+      start: { x: pdf.left + colWidth, y: top },
+      end: { x: pdf.left + colWidth, y: bottom },
+      thickness: 0.8,
+      color: LINE,
+    });
+
+    const headers = ["FIRMA TRABAJADOR", "FIRMA REPRESENTANTE DE LA EMPRESA"] as const;
+    headers.forEach((label, index) => {
+      const x = pdf.left + index * colWidth;
+      pdf.page.drawText(label, {
+        x: x + (colWidth - bold.widthOfTextAtSize(label, headerSize)) / 2,
+        y: top - headerHeight / 2 - headerSize / 2,
+        size: headerSize,
+        font: bold,
+        color: INK,
+      });
+    });
+
+    const fillCol = (x: number, lines: Array<string | null>) => {
+      const lineY = bodyTop - signGap;
+      pdf.page.drawLine({
+        start: { x: x + inset, y: lineY },
+        end: { x: x + colWidth - inset, y: lineY },
+        thickness: 0.7,
+        color: MUTED,
+      });
+      let y = lineY - 14;
+      for (let i = 0; i < rowCount; i += 1) {
+        const text = lines[i] ?? null;
+        if (text) {
+          const wrapped = pdf.wrap(text, colWidth - inset * 2, bodySize, regular);
+          wrapped.forEach((line, j) => {
+            pdf.page.drawText(line, {
+              x: x + (colWidth - regular.widthOfTextAtSize(line, bodySize)) / 2,
+              y: y - bodySize - j * bodySize * 1.2,
+              size: bodySize,
+              font: regular,
+              color: INK,
+            });
+          });
+        } else if (i < lines.length) {
+          pdf.page.drawLine({
+            start: { x: x + inset, y: y - bodySize },
+            end: { x: x + colWidth - inset, y: y - bodySize },
+            thickness: 0.7,
+            color: MUTED,
+          });
+        }
+        y -= lineGap;
+      }
+    };
+
+    fillCol(pdf.left, leftLines);
+    fillCol(pdf.left + colWidth, rightLines);
+    pdf.y = bottom - 8;
+  };
+
+  signatureTable();
+
+  // Hoja de notificación / canalización (sustituye el texto de la constancia y agrega lo faltante).
   pdf.newPage();
-  {
-    pdf.text("CONSTANCIA DE RECEPCIÓN DE RESULTADOS", { size: 12, bold: true, color: BLUE, after: 14 });
+  pdf.text(
+    "NOTIFICACIÓN DE RESULTADOS Y CANALIZACIÓN PARA ATENCIÓN PSICOLÓGICA",
+    { size: 11, bold: true, color: BLUE, after: 6 },
+  );
+  pdf.text(companyName, { size: 10, bold: true, after: 3 });
+  pdf.text(`Fecha: ${downloadDate}`, { size: 9.5, after: 8 });
+
+  const evaluationResults = () => {
+    pdf.text("Resultados de la evaluación:", { size: 9.5, bold: true, after: 4 });
+    pdf.text(`• Guía I: ${guiaIResult}`, bullet);
+    if (affectedViolence && violence) {
+      pdf.text(`• ${guiaRiskResult}`, bullet);
+      pdf.text(`• Violencia: ${up(REPORT_RISK_LABEL[violence.level])}`, { ...bullet, after: 8 });
+    } else {
+      pdf.text(`• ${guiaRiskResult}`, { ...bullet, after: 8 });
+    }
+  };
+
+  pdf.text("1. DATOS DEL TRABAJADOR", { size: 10, bold: true, color: BLUE, after: 5 });
+  pdf.text(`• Nombre: ${employeeName}`, bullet);
+  fieldLine("Puesto", puestoLabel);
+  fieldLine("Área o departamento", departamentoLabel, 8);
+  evaluationResults();
+
+  pdf.text("2. CONSTANCIA DE RECEPCIÓN DE RESULTADOS", { size: 10, bold: true, color: BLUE, after: 5 });
+  pdf.text(
+    `Por medio de la presente, hago constar que recibí información y retroalimentación sobre los resultados de mi evaluación de factores de riesgo psicosocial, realizada conforme a la NOM-035-STPS.`,
+    body,
+  );
+  pdf.text(
+    "Asimismo, manifiesto que recibí una explicación sobre el significado de los resultados obtenidos y, en su caso, sobre las medidas de prevención, atención y seguimiento correspondientes.",
+    body,
+  );
+  pdf.text(
+    "La firma de este documento acredita únicamente la recepción de la información y la retroalimentación proporcionada. No implica conformidad con los resultados, aceptación de conclusiones sobre conductas específicas ni renuncia a derecho alguno.",
+    { ...body, after: needsReferral ? 8 : 16 },
+  );
+
+  if (needsReferral) {
+    pdf.text("3. ANTECEDENTES Y MOTIVO DE CANALIZACIÓN", { size: 10, bold: true, color: BLUE, after: 5 });
     pdf.text(
-      `Por medio de la presente, hago constar que recibí de ${companyName} información y retroalimentación sobre los resultados de mi evaluación de factores de riesgo psicosocial, realizada conforme a la NOM-035-STPS.`,
-      { size: 11, justify: true, after: 12 },
-    );
-    pdf.text(
-      "Asimismo, manifiesto que recibí una explicación sobre el significado general de los resultados obtenidos y, en su caso, sobre las medidas de prevención, atención y seguimiento correspondientes.",
-      { size: 11, justify: true, after: 12 },
-    );
-    pdf.text(
-      "La firma de este documento acredita únicamente la recepción de la información y la retroalimentación proporcionada. No implica conformidad con los resultados, aceptación de conclusiones sobre conductas específicas ni renuncia a derecho alguno.",
-      { size: 11, justify: true, after: 20 },
+      `Derivado de los resultados obtenidos en la evaluación y de la entrevista individual de seguimiento, se identificaron elementos relacionados con ${motivoCanalizacion}.`,
+      { ...body, after: 8 },
     );
 
-    receptionData();
+    pdf.text("4. NOTIFICACIÓN Y MEDIOS DE ATENCIÓN", { size: 10, bold: true, color: BLUE, after: 5 });
+    pdf.text(
+      "En cumplimiento de las disposiciones aplicables de la NOM-035-STPS, la empresa informa al trabajador sobre la necesidad de recibir atención especializada y pone a su disposición los medios necesarios para facilitar su canalización con un profesional de la psicología.",
+      body,
+    );
+    pdf.text(
+      "La valoración profesional permitirá determinar si existe alguna afectación a su salud y, en su caso, establecer las recomendaciones de atención y seguimiento correspondientes.",
+      body,
+    );
+    pdf.text("Datos para la canalización:", { size: 9.5, bold: true, after: 4 });
+    fieldLine("Profesional o institución", psychologistName);
+    fieldLine("Dirección o medio de atención", psychologistAddress);
+    fieldLine("Fecha propuesta de atención", proposedAttention);
+    fieldLine("Medio de contacto", psychologistContact);
+    pdf.text(
+      "La información relacionada con este proceso será tratada de manera confidencial y conforme a las disposiciones aplicables en materia de protección de datos personales.",
+      { ...body, after: 8 },
+    );
+
+    pdf.text("5. MANIFESTACIÓN DEL TRABAJADOR RESPECTO A LA CANALIZACIÓN", { size: 10, bold: true, color: BLUE, after: 5 });
+    pdf.text(
+      "Después de recibir la información sobre el motivo de la canalización y los medios de atención disponibles, el trabajador manifiesta lo siguiente:",
+      body,
+    );
+    if (manifestationText) {
+      pdf.text(manifestationText, body);
+    } else {
+      pdf.text(`[ ] Acepta la canalización. ${manifestationAccepted}`, body);
+      pdf.text(`[ ] No acepta la canalización. ${manifestationDeclined}`, body);
+    }
+    pdf.text(
+      "La firma de este apartado acredita que el trabajador fue informado sobre la canalización y los medios de atención disponibles. No representa por sí misma la aceptación de un tratamiento psicológico ni la autorización para compartir información clínica con la empresa.",
+      body,
+    );
+    pdf.text(
+      "La empresa continuará realizando las acciones de prevención, atención y seguimiento que correspondan, independientemente de la decisión del trabajador respecto a recibir atención psicológica.",
+      { ...body, after: 12 },
+    );
   }
 
-  const logoBytes = await fs.readFile(path.join(process.cwd(), "assets/templates/gch-logo.png"));
+  signatureTable();
+
+  const logoBytes = await fs.readFile(path.join(process.cwd(), "assets/templates/logo.png"));
   const logo = await doc.embedPng(logoBytes);
   const advisorLogo = await embedAdvisorLogo(doc, data.advisorLogoUrl);
   const folio = `NOM035-${data.year}-${data.employee.id.replace(/-/g, "").slice(0, 10).toUpperCase()}${
     data.riskGuide === "nom035_guia2" ? "-II" : data.riskGuide === "nom035_guia3" ? "-III" : ""
   }`;
   const pages = doc.getPages();
-  const pageCenterX = pdf.left + pdf.width / 2;
   pages.forEach((page, index) => {
-    // Encabezado: nombre de la empresa arriba de cada página.
-    const companyLine = pdf.wrap(companyName, pdf.width, 11, bold)[0] ?? companyName;
-    page.drawText(companyLine, {
-      x: pageCenterX - bold.widthOfTextAtSize(companyLine, 11) / 2,
-      y: 768,
-      size: 11,
-      font: bold,
-      color: MUTED,
-    });
-
     // Pie: logo Gestiona + logo del asesor (si tiene); empresa, folio y página a la derecha.
     const logoHeight = 36;
     const logoWidth = (logo.width / logo.height) * logoHeight;

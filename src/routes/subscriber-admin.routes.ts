@@ -2,7 +2,7 @@ import { Router } from "express";
 import { subscriberController } from "../controllers/subscriber.controller";
 import { authenticate, requireStaff } from "../middleware/auth.middleware";
 
-const staffAuth = [authenticate, requireStaff()];
+const staffAuth = [authenticate, requireStaff("admin")];
 
 export const subscriberAdminRoutes = Router();
 

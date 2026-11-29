@@ -6,7 +6,7 @@ import { renderEmailTemplate } from "./email-template.service";
 import { sendMail } from "./mail.service";
 
 const LOGO_CID = "gch-logo";
-const LOGO_PATH = path.join(process.cwd(), "assets/templates/gch-logo.png");
+const LOGO_PATH = path.join(process.cwd(), "assets/templates/logo.png");
 
 function firstName(fullName: string): string {
   const token = fullName.trim().split(/\s+/)[0];
@@ -22,7 +22,7 @@ async function logoAttachment(): Promise<Attachment | null> {
   try {
     await fs.access(LOGO_PATH);
     return {
-      filename: "gch-logo.png",
+      filename: "logo.png",
       path: LOGO_PATH,
       cid: LOGO_CID,
       contentDisposition: "inline",

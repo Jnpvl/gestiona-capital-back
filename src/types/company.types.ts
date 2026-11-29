@@ -25,6 +25,7 @@ export interface CompanyRecord {
   updated_at: Date;
   activity_main: string | null;
   address: string | null;
+  created_by_staff_id: string | null;
 }
 
 export interface CompanyListItem {
@@ -63,6 +64,9 @@ export interface CompanyDetail {
   hasAccess: boolean;
   lastLoginAt: string | null;
   studentsCount: number;
+  /** Staff encargado/asesor de la empresa (instructor). */
+  createdByStaffId: string | null;
+  createdByStaffName: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -75,6 +79,8 @@ export interface CompanyAccessInput {
 
 export interface CreateCompanyInput {
   name: string;
+  /** Solo admin puede asignar otro staff; el instructor siempre queda como dueño. */
+  createdByStaffId?: string | null;
   accessEmail?: string | null;
   password?: string | null;
   sendAccessEmail?: boolean;
@@ -116,12 +122,16 @@ export interface UpdateCompanyInput {
   addressCountry?: string | null;
   addressBetweenStreet1?: string | null;
   addressBetweenStreet2?: string | null;
+  /** Solo admin: reasignar instructor encargado. */
+  createdByStaffId?: string | null;
 }
 
 export interface ListCompaniesFilters {
   search?: string;
   page?: number;
   limit?: number;
+  /** Filtra empresas del instructor (staff id). */
+  createdByStaffId?: string;
 }
 
 export interface PaginatedCompaniesResult {

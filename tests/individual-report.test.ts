@@ -21,7 +21,7 @@ export function reportFixture(key: "nom035_guia2" | "nom035_guia3" = "nom035_gui
       addressNeighborhood: "Centro", addressPostalCode: "85400", addressCity: "Guaymas", addressMunicipality: "Guaymas",
       addressState: "Sonora", addressCountry: "México", addressBetweenStreet1: null, addressBetweenStreet2: null,
       employerRepresentative: "Representante de prueba", workersRepresentative: null, workersCount: 120,
-      accessEmail: null, hasAccess: false, lastLoginAt: null, studentsCount: 120, createdAt: "2025-01-01", updatedAt: "2025-01-01" },
+      accessEmail: null, hasAccess: false, lastLoginAt: null, studentsCount: 120, createdByStaffId: null, createdByStaffName: null, createdAt: "2025-01-01", updatedAt: "2025-01-01" },
     employee: { id: "22222222-2222-4222-8222-222222222222", name: "MARÍA FERNANDA PÉREZ DE PRUEBA", curp: null },
     year: 2025,
     evaluationStartedAt: "2025-03-01T12:00:00.000Z",
@@ -29,6 +29,14 @@ export function reportFixture(key: "nom035_guia2" | "nom035_guia3" = "nom035_gui
     riskGuide: key,
     guides: [fixtureGuide("nom035_guia1"), fixtureGuide(key), fixtureGuide("nom035_guia5")],
     referralStatus: "En atención",
+    referral: {
+      status: "En atención",
+      psychologistName: "Psicólogo de prueba",
+      psychologistAddress: "Calle Salud 10, Guaymas",
+      psychologistContact: "6440000000 · psico@prueba.test",
+      proposedAt: "2025-05-10T16:00:00.000Z",
+      notes: "situación referida en entrevista de seguimiento",
+    },
     advisorLogoUrl: null,
   };
 }

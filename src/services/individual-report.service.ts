@@ -3,7 +3,11 @@ import { AppError } from "../errors/app-error";
 import { findCompanyById } from "../repositories/company.repository";
 import { findStudentById } from "../repositories/student.repository";
 import { findCompanyAssignedFormKeys, findEmployeeFormAnswers, findGuideSampling } from "../repositories/form.repository";
-import { findEmployeeReferral } from "../repositories/referral.repository";
+import {
+  findCompanyPsychologist,
+  findEmployeeReferral,
+  listReferralSessions,
+} from "../repositories/referral.repository";
 import { FORM_DEFINITIONS, scoreForm, type FormAnswers, type FormKey, type FormScoreResult } from "../shared/forms";
 import { renderIndividualReport } from "./individual-report-pdf";
 
@@ -15,6 +19,17 @@ export interface ReportGuide {
   completedAt: string | null;
   score: FormScoreResult | null;
 }
+
+/** Datos de canalización para la hoja de notificación del PDF individual. */
+export interface IndividualReportReferral {
+  status: string | null;
+  psychologistName: string | null;
+  psychologistAddress: string | null;
+  psychologistContact: string | null;
+  proposedAt: string | null;
+  notes: string | null;
+}
+
 export interface IndividualReportData {
   company: NonNullable<Awaited<ReturnType<typeof findCompanyById>>>;
   employee: { id: string; name: string; curp: string | null };
@@ -25,6 +40,7 @@ export interface IndividualReportData {
   riskGuide: "nom035_guia2" | "nom035_guia3" | null;
   guides: ReportGuide[];
   referralStatus: string | null;
+  referral: IndividualReportReferral;
   /** Logo del staff que asignó los formularios NOM-035 (`staff.logo_url`), si existe. */
   advisorLogoUrl: string | null;
 }
@@ -51,15 +67,12 @@ export async function loadIndividualReport(companyId: string, studentId: string,
       [companyId, year]),
     pool.query<{ logo_url: string | null }>(
       `SELECT s.logo_url
-         FROM form_assignments a
-         JOIN staff s ON s.id = a.created_by_staff_id
-        WHERE a.company_id = $1
-          AND a.evaluation_year = $2
-          AND a.created_by_staff_id IS NOT NULL
+         FROM companies c
+         JOIN staff s ON s.id = c.created_by_staff_id
+        WHERE c.id = $1
           AND NULLIF(BTRIM(s.logo_url), '') IS NOT NULL
-        ORDER BY a.created_at DESC
         LIMIT 1`,
-      [companyId, year]),
+      [companyId]),
   ]);
   const keys: ReportGuideKey[] = ["nom035_guia1", "nom035_guia2", "nom035_guia3", "nom035_guia5"];
   const guides = await Promise.all(keys.map(async (key): Promise<ReportGuide> => {
@@ -82,6 +95,19 @@ export async function loadIndividualReport(companyId: string, studentId: string,
   if (!included.some(g => g.status === "completed" || g.status === "partial")) {
     throw new AppError(409, "No hay respuestas disponibles para generar el reporte de este año", "REPORT_NO_DATA");
   }
+
+  const sessions = referral ? await listReferralSessions(referral.id) : [];
+  const firstSession = sessions[0] ?? null;
+  const psychologistId = firstSession?.psychologist_id ?? referral?.closure_psychologist_id ?? null;
+  const psychologist = psychologistId
+    ? await findCompanyPsychologist(companyId, psychologistId)
+    : null;
+  const contactParts = [psychologist?.phone, psychologist?.email].filter(Boolean);
+  const referralNotes = [
+    firstSession?.notes?.trim() || null,
+    referral?.conclusion?.trim() || null,
+  ].filter(Boolean).join(" · ") || null;
+
   return {
     company,
     employee: { id: employee.id, name: employee.name, curp: employee.curp },
@@ -91,6 +117,14 @@ export async function loadIndividualReport(companyId: string, studentId: string,
     riskGuide,
     guides: included,
     referralStatus: referral?.status ?? null,
+    referral: {
+      status: referral?.status ?? null,
+      psychologistName: psychologist?.name?.trim() || null,
+      psychologistAddress: psychologist?.address?.trim() || null,
+      psychologistContact: contactParts.length ? contactParts.join(" · ") : null,
+      proposedAt: firstSession?.scheduled_at?.toISOString() ?? null,
+      notes: referralNotes,
+    },
     advisorLogoUrl: advisorLogo.rows[0]?.logo_url?.trim() || null,
   };
 }

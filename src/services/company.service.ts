@@ -12,12 +12,16 @@ import {
   updateCompany,
 } from "../repositories/company.repository";
 import { findCourseById } from "../repositories/course.repository";
-import { findStaffByEmail } from "../repositories/staff.repository";
+import { findStaffByEmail, findStaffById } from "../repositories/staff.repository";
 import {
   assignCourseToStudent,
   findCourseEnrollments,
   findStudentByEmail,
 } from "../repositories/student.repository";
+import {
+  assertCompanyStaffAccess,
+  type StaffScope,
+} from "../shared/auth/staff-scope";
 import type { EnrollmentDeliveryMode } from "../types/student.types";
 import { notifySafely, sendCompanyWelcomeEmail, sendCourseAccessEmail } from "./notification.service";
 import type {
@@ -28,37 +32,63 @@ import type {
 } from "../types/company.types";
 
 export class CompanyService {
-  async list(filters: ListCompaniesFilters = {}) {
-    return findCompaniesPaginated(filters);
+  async list(filters: ListCompaniesFilters = {}, scope?: StaffScope) {
+    return findCompaniesPaginated({
+      ...filters,
+      createdByStaffId: scope?.instructorId ?? filters.createdByStaffId,
+    });
   }
 
-  async listForAutocomplete(search?: string) {
+  async listForAutocomplete(search?: string, scope?: StaffScope) {
     const { companies } = await findCompaniesPaginated({
       search,
       page: 1,
       limit: 50,
+      createdByStaffId: scope?.instructorId ?? undefined,
     });
     return { companies };
   }
 
-  async getById(id: string) {
+  async getById(id: string, scope?: StaffScope) {
     const company = await findCompanyById(id);
     if (!company) {
       throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
     }
+    if (scope) assertCompanyStaffAccess(company.createdByStaffId, scope);
     return { company };
   }
 
-  async create(input: CreateCompanyInput) {
+  /** Verifica que el staff pueda operar sobre la empresa (404/403). */
+  async assertStaffCanAccess(companyId: string, scope: StaffScope) {
+    const { company } = await this.getById(companyId, scope);
+    return company;
+  }
+
+  async create(input: CreateCompanyInput, scope: StaffScope) {
+    if (!scope.isAdmin) {
+      throw new AppError(403, "Solo un administrador puede crear empresas", "FORBIDDEN");
+    }
     const normalized = normalizeCompanyName(input.name);
     const existing = await findCompanyByNormalizedName(normalized);
     if (existing) {
       throw new AppError(409, "Ya existe una empresa con ese nombre", "COMPANY_EXISTS");
     }
 
+    if (!input.createdByStaffId) {
+      throw new AppError(400, "Selecciona el instructor encargado de la empresa", "VALIDATION_ERROR", [
+        { field: "createdByStaffId", label: "Instructor encargado", message: "es obligatorio" },
+      ]);
+    }
+    const staff = await findStaffById(input.createdByStaffId);
+    if (!staff || !staff.active) {
+      throw new AppError(400, "Instructor no encontrado o inactivo", "STAFF_NOT_FOUND", [
+        { field: "createdByStaffId", label: "Instructor encargado", message: "no válido" },
+      ]);
+    }
+
     if (input.accessEmail) await this.assertAccessEmailFree(input.accessEmail, null);
-    const { accessEmail, password, sendAccessEmail, ...profile } = input;
-    let company = await createCompany(profile);
+    const { accessEmail, password, sendAccessEmail, createdByStaffId: _owner, ...profile } = input;
+    let company = await createCompany({ ...profile, createdByStaffId: staff.id });
     if (accessEmail && password) {
       company = (await this.saveAccess(company.id, { accessEmail, password, sendAccessEmail })).company;
     }
@@ -90,9 +120,8 @@ export class CompanyService {
   }
 
   /** Alta o cambio del acceso de una empresa existente (correo y, opcional, contraseña nueva). */
-  async updateAccess(id: string, input: CompanyAccessInput) {
-    const current = await findCompanyById(id);
-    if (!current) throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
+  async updateAccess(id: string, input: CompanyAccessInput, scope?: StaffScope) {
+    const { company: current } = await this.getById(id, scope);
     if (!current.hasAccess && !input.password) {
       throw new AppError(400, "Contraseña: es obligatoria para dar acceso a la empresa", "VALIDATION_ERROR", [
         { field: "password", label: "Contraseña", message: "es obligatoria para dar acceso a la empresa" },
@@ -102,11 +131,8 @@ export class CompanyService {
     return this.saveAccess(id, input);
   }
 
-  async update(id: string, input: UpdateCompanyInput) {
-    const current = await findCompanyById(id);
-    if (!current) {
-      throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
-    }
+  async update(id: string, input: UpdateCompanyInput, scope?: StaffScope) {
+    const { company: current } = await this.getById(id, scope);
 
     if (input.name && normalizeCompanyName(input.name) !== normalizeCompanyName(current.name)) {
       const existing = await findCompanyByNormalizedName(normalizeCompanyName(input.name));
@@ -115,7 +141,25 @@ export class CompanyService {
       }
     }
 
-    const company = await updateCompany(id, input);
+    const payload: UpdateCompanyInput = { ...input };
+    if (payload.createdByStaffId !== undefined) {
+      if (!scope?.isAdmin) {
+        delete payload.createdByStaffId;
+      } else if (payload.createdByStaffId) {
+        const staff = await findStaffById(payload.createdByStaffId);
+        if (!staff || !staff.active) {
+          throw new AppError(400, "Instructor no encontrado o inactivo", "STAFF_NOT_FOUND", [
+            { field: "createdByStaffId", label: "Instructor encargado", message: "no válido" },
+          ]);
+        }
+      } else {
+        throw new AppError(400, "La empresa debe tener un instructor encargado", "VALIDATION_ERROR", [
+          { field: "createdByStaffId", label: "Instructor encargado", message: "es obligatorio" },
+        ]);
+      }
+    }
+
+    const company = await updateCompany(id, payload);
     if (!company) {
       throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
     }
@@ -124,17 +168,15 @@ export class CompanyService {
   }
 
   /** Cursos con inscripciones activas «con empresa» de esta empresa. */
-  async listCourses(companyId: string) {
-    const company = await findCompanyById(companyId);
-    if (!company) throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
+  async listCourses(companyId: string, scope?: StaffScope) {
+    await this.getById(companyId, scope);
     const courses = await findCompanyCourseSummaries(companyId);
     return { companyId, courses };
   }
 
   /** Detalle de un curso en la empresa: inscritos con empresa y empleados que faltan. */
-  async getCourseDetail(companyId: string, courseId: string) {
-    const company = await findCompanyById(companyId);
-    if (!company) throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
+  async getCourseDetail(companyId: string, courseId: string, scope?: StaffScope) {
+    await this.getById(companyId, scope);
 
     const course = await findCourseById(courseId);
     if (!course) throw new AppError(404, "Curso no encontrado", "COURSE_NOT_FOUND");
@@ -194,9 +236,9 @@ export class CompanyService {
     companyId: string,
     courseId: string,
     deliveryMode: EnrollmentDeliveryMode = "online",
+    scope?: StaffScope,
   ) {
-    const company = await findCompanyById(companyId);
-    if (!company) throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
+    const { company } = await this.getById(companyId, scope);
     if (!company.rfc?.trim()) {
       throw new AppError(
         400,

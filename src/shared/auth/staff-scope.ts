@@ -41,3 +41,13 @@ export function assertCourseInstructorAccess(
     throw new AppError(403, "No tienes acceso a este curso", "COURSE_ACCESS_DENIED");
   }
 }
+
+export function assertCompanyStaffAccess(
+  companyCreatedByStaffId: string | null | undefined,
+  scope: StaffScope,
+): void {
+  if (scope.isAdmin) return;
+  if (!scope.instructorId || companyCreatedByStaffId !== scope.instructorId) {
+    throw new AppError(403, "No tienes acceso a esta empresa", "COMPANY_ACCESS_DENIED");
+  }
+}

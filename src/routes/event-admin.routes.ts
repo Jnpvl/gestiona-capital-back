@@ -2,7 +2,7 @@ import { Router } from "express";
 import { eventController } from "../controllers/event.controller";
 import { authenticate, requireStaff } from "../middleware/auth.middleware";
 
-const staffAuth = [authenticate, requireStaff()];
+const staffAuth = [authenticate, requireStaff("admin")];
 
 export const eventAdminRoutes = Router();
 
