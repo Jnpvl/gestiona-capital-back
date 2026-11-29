@@ -213,14 +213,14 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
   pdf.text("IDENTIFICACIÓN, ANÁLISIS Y PREVENCIÓN", { size: 12, italic: true, after: 4 });
   pdf.text(
     `Fecha de inicio de evaluación: ${up(date(data.evaluationStartedAt))} · Periodo ${data.year}`,
-    { size: 11, color: MUTED, after: 13 },
+    { size: 11, color: MUTED, after: 6 },
   );
-  pdf.text(employeeName, { size: 14, bold: true, color: BLUE, after: 15 });
-  const entityLines = pdf.wrap(`EMPRESA: ${companyName}`, 310, 11);
-  const application = `Fecha de Aplicación: ${up(date(risk?.completedAt ?? clinical?.completedAt ?? null))}`;
-  entityLines.forEach((line, i) => pdf.page.drawText(line, { x: pdf.left, y: pdf.y - 11 - i * 13.2, size: 11, font: regular, color: INK }));
-  pdf.page.drawText(application, { x: pdf.left + pdf.width - regular.widthOfTextAtSize(application, 11), y: pdf.y - 11, size: 11, font: regular, color: INK });
-  pdf.y -= Math.max(1, entityLines.length) * 13.2;
+  pdf.text(`EMPRESA: ${companyName}`, { size: 11, after: 10 });
+  pdf.text(employeeName, { size: 14, bold: true, color: BLUE, after: 8 });
+  pdf.text(
+    `Fecha de Aplicación: ${up(date(risk?.completedAt ?? clinical?.completedAt ?? null))}`,
+    { size: 11, after: 12 },
+  );
   const riskLabel = final ? up(REPORT_RISK_LABEL[final.level]) : "SIN RESULTADO";
   pdf.page.drawText("Nivel de Riesgo:", { x: pdf.left, y: pdf.y - 11, size: 11, font: regular, color: INK });
   pdf.page.drawText(riskLabel, { x: pdf.left + 99, y: pdf.y - 11, size: 11, font: bold, color: final ? RISK[final.level] : MUTED });
