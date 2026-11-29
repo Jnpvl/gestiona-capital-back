@@ -231,8 +231,8 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     { size: 11, after: 4 },
   );
   const riskLabel = final ? up(REPORT_RISK_LABEL[final.level]) : "SIN RESULTADO";
-  const riskGuideTag = risk?.key === "nom035_guia2" ? "GUÍA II" : risk?.key === "nom035_guia3" ? "GUÍA III" : "GUÍA II O III";
-  const riskTitle = `NIVEL DE RIESGO (${riskGuideTag}): `;
+  const riskGuideTag = risk?.key === "nom035_guia2" ? "Guía II" : risk?.key === "nom035_guia3" ? "Guía III" : "Guía II o III";
+  const riskTitle = `Nivel de Riesgo (${riskGuideTag}): `;
   const riskTitleWidth = regular.widthOfTextAtSize(riskTitle, 11);
   pdf.page.drawText(riskTitle, { x: pdf.left, y: pdf.y - 11, size: 11, font: regular, color: INK });
   pdf.page.drawText(riskLabel, {
@@ -315,8 +315,9 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     );
   }
   pdf.newPage();
+  // Escala la tabla para llenar la hoja sin pasarse a una segunda (Guía III ~40 filas).
   pdf.text("RESUMEN DE RESULTADOS POR CATEGORÍA, DOMINIO Y DIMENSIÓN", {
-    size: 12, bold: true, color: BLUE, after: 8,
+    size: 12, bold: true, color: BLUE, after: 6,
   });
   if (risk?.score) {
     const hierarchy = buildReportHierarchy(risk);
@@ -354,14 +355,43 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
         },
       ];
     });
-    pdf.table(["Categoría / Dominio / Dimensión", "Ítems", "Puntos", "Nivel"], [300, 82, 54, 64], rows, {
-      size: 9.5, padding: 4.5, headerSize: 9.5, headerPadding: 6, inset: 6, after: 4,
+    const usable = pdf.y - pdf.bottom - 8;
+    const sizes = [
+      { size: 9.5, padding: 4.5, headerPadding: 6, inset: 6 },
+      { size: 9, padding: 4, headerPadding: 5.5, inset: 5 },
+      { size: 8.5, padding: 3.5, headerPadding: 5, inset: 4.5 },
+      { size: 8, padding: 3, headerPadding: 4.5, inset: 4 },
+      { size: 7.5, padding: 2.5, headerPadding: 4, inset: 3.5 },
+    ] as const;
+    const estimateHeight = (size: number, padding: number, headerPadding: number, inset: number) => {
+      const widths = [292, 100, 48, 58].map((width) => width * pdf.width / 500);
+      const headerLines = ["Categoría / Dominio / Dimensión", "Ítems", "Puntos", "Nivel"]
+        .map((header, i) => pdf.wrap(header.toLocaleUpperCase("es"), widths[i] - inset * 2, size, bold));
+      const headerHeight = Math.max(...headerLines.map((lines) => lines.length)) * size * 1.15 + headerPadding;
+      const bodyHeight = rows.reduce((sum, row) => {
+        const lineCounts = row.map((cell, i) =>
+          pdf.wrap(cell.text, widths[i] - inset * 2 - (cell.indent ?? 0), size, cell.bold ? bold : regular).length);
+        return sum + Math.max(1, ...lineCounts) * size * 1.15 + padding;
+      }, 0);
+      return headerHeight + bodyHeight;
+    };
+    const fit = sizes.find((candidate) =>
+      estimateHeight(candidate.size, candidate.padding, candidate.headerPadding, candidate.inset) <= usable)
+      ?? sizes[sizes.length - 1];
+    pdf.table(["Categoría / Dominio / Dimensión", "Ítems", "Puntos", "Nivel"], [292, 100, 48, 58], rows, {
+      size: fit.size,
+      padding: fit.padding,
+      headerSize: fit.size,
+      headerPadding: fit.headerPadding,
+      inset: fit.inset,
+      after: 4,
     });
   } else {
     pdf.text("Sin resultados completos para el desglose por categoría, dominio y dimensión.");
   }
 
-  pdf.newPage(); pdf.heading("Guías de referencia");
+  pdf.newPage();
+  pdf.heading("Guías de referencia");
   for (const guide of data.guides.filter(g => g.key !== "nom035_guia5")) {
     const form = FORM_DEFINITIONS[guide.key];
     pdf.ensure(140);
