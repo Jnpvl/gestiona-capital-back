@@ -72,24 +72,25 @@ class Layout {
     }
     return result;
   }
-  text(text: string, options: { size?: number; bold?: boolean; italic?: boolean; justify?: boolean; color?: ReturnType<typeof rgb>; after?: number; keepTogether?: boolean } = {}) {
+  text(text: string, options: { size?: number; bold?: boolean; italic?: boolean; justify?: boolean; color?: ReturnType<typeof rgb>; after?: number; keepTogether?: boolean; lineHeight?: number } = {}) {
     const size = options.size ?? 11, font = options.bold ? this.bold : options.italic ? this.italic : this.regular;
     const lines = this.wrap(text, this.width, size, font);
     const after = options.after ?? 7;
+    const leading = size * (options.lineHeight ?? 1.2);
     // Evita dejar un párrafo partido con 1–2 líneas solas en la hoja siguiente.
     if (options.keepTogether) {
-      const blockHeight = lines.length * size * 1.2 + after;
+      const blockHeight = lines.length * leading + after;
       this.ensure(Math.min(blockHeight, 680));
     }
     for (const [index, line] of lines.entries()) {
-      this.ensure(size * 1.2);
+      this.ensure(leading);
       const words = line.split(" ");
       if (options.justify && index < lines.length - 1 && words.length > 1) {
         const gap = (this.width - words.reduce((sum, word) => sum + font.widthOfTextAtSize(word, size), 0)) / (words.length - 1);
         let x = this.left;
         for (const word of words) { this.page.drawText(word, { x, y: this.y - size, size, font, color: options.color ?? INK }); x += font.widthOfTextAtSize(word, size) + gap; }
       } else this.page.drawText(line, { x: this.left, y: this.y - size, size, font, color: options.color ?? INK });
-      this.y -= size * 1.2;
+      this.y -= leading;
     }
     this.y -= after;
   }
@@ -157,8 +158,15 @@ export function reportItemPoints(form: FormDefinition, question: FormQuestion, g
   return form.scoring.positiveItems.includes(question.number) ? index : 4 - index;
 }
 
-/** Orden oficial NOM-035 (Tabla de categorías/dominios/dimensiones), no por puntaje. */
-export function buildReportHierarchy(guide: ReportGuide): { kind: "category" | "domain" | "dimension"; name: string; value: number; level?: RiskLevel }[] {
+/** Orden oficial NOM-035 (categoría → dominio → dimensión), no por puntaje. */
+export function buildReportHierarchy(guide: ReportGuide): {
+  kind: "category" | "domain" | "dimension";
+  name: string;
+  value: number;
+  level?: RiskLevel;
+  /** Números de ítem de la dimensión (solo aplica a `dimension`). */
+  items?: number[];
+}[] {
   const form = FORM_DEFINITIONS[guide.key];
   if (!guide.score || !form.scoring) return [];
   const categories = new Map((guide.score.categories ?? []).map(item => [item.key, item]));
@@ -178,6 +186,7 @@ export function buildReportHierarchy(guide: ReportGuide): { kind: "category" | "
           name: dimension.name,
           value: dimension.items.reduce((total, item) => total + (points.get(item) ?? 0), 0),
           level: score?.level,
+          items: dimension.items,
         });
       }
     }
@@ -216,17 +225,26 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     { size: 11, color: MUTED, after: 6 },
   );
   pdf.text(`EMPRESA: ${companyName}`, { size: 11, after: 10 });
-  pdf.text(employeeName, { size: 14, bold: true, color: BLUE, after: 8 });
+  pdf.text(employeeName, { size: 14, bold: true, color: BLUE, after: 4 });
   pdf.text(
     `Fecha de Aplicación: ${up(date(risk?.completedAt ?? clinical?.completedAt ?? null))}`,
-    { size: 11, after: 12 },
+    { size: 11, after: 4 },
   );
   const riskLabel = final ? up(REPORT_RISK_LABEL[final.level]) : "SIN RESULTADO";
-  pdf.page.drawText("Nivel de Riesgo:", { x: pdf.left, y: pdf.y - 11, size: 11, font: regular, color: INK });
-  pdf.page.drawText(riskLabel, { x: pdf.left + 99, y: pdf.y - 11, size: 11, font: bold, color: final ? RISK[final.level] : MUTED });
+  const riskGuideTag = risk?.key === "nom035_guia2" ? "GUÍA II" : risk?.key === "nom035_guia3" ? "GUÍA III" : "GUÍA II O III";
+  const riskTitle = `NIVEL DE RIESGO (${riskGuideTag}): `;
+  const riskTitleWidth = regular.widthOfTextAtSize(riskTitle, 11);
+  pdf.page.drawText(riskTitle, { x: pdf.left, y: pdf.y - 11, size: 11, font: regular, color: INK });
+  pdf.page.drawText(riskLabel, {
+    x: pdf.left + riskTitleWidth,
+    y: pdf.y - 11,
+    size: 11,
+    font: bold,
+    color: final ? RISK[final.level] : MUTED,
+  });
   const scoreLabel = `Carga de Puntaje: ${final?.value ?? "—"}`;
   pdf.page.drawText(scoreLabel, { x: pdf.left + pdf.width - regular.widthOfTextAtSize(scoreLabel, 11), y: pdf.y - 11, size: 11, font: regular, color: INK });
-  pdf.y -= 20;
+  pdf.y -= 11 * 1.2 + 4;
   pdf.text(`Presencia de Evento Traumático (Guía I): ${binary(clinical?.score?.traumaticEventReported)}`, { size: 11, after: 7 });
   {
     const violenceValue = binary(violence ? !!affectedViolence : undefined);
@@ -297,22 +315,46 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     );
   }
   pdf.newPage();
-  // Título compacto: la tabla (hasta 40 filas en Guía III) debe caber sola en esta hoja.
   pdf.text("RESUMEN DE RESULTADOS POR CATEGORÍA, DOMINIO Y DIMENSIÓN", {
     size: 12, bold: true, color: BLUE, after: 8,
   });
   if (risk?.score) {
     const hierarchy = buildReportHierarchy(risk);
     const rows: Cell[][] = hierarchy.map(row => {
-      const category = row.kind === "category", domain = row.kind === "domain";
+      const category = row.kind === "category";
+      const domain = row.kind === "domain";
       const background = category ? INK : domain ? LIGHT : WHITE;
+      const label = category ? "CATEGORÍA" : domain ? "DOMINIO" : "DIMENSIÓN";
+      const indent = category ? 0 : domain ? 5 : 10;
       return [
-        { text: `${category ? "CATEGORÍA" : domain ? "DOMINIO" : "DIMENSIÓN"}: ${up(row.name)}`, bold: category || domain, background, color: category ? WHITE : MUTED, indent: category ? 0 : domain ? 5 : 10 },
-        { text: row.level ? up(REPORT_RISK_LABEL[row.level]) : "SIN RESULTADO", level: row.level, center: true },
-        { text: row.value.toFixed(1), center: true, bold: category || domain, background, color: category ? WHITE : MUTED },
+        {
+          text: `${label}: ${up(row.name)}`,
+          bold: category || domain,
+          background,
+          color: category ? WHITE : MUTED,
+          indent,
+        },
+        {
+          text: row.items?.length ? row.items.join(", ") : "—",
+          center: true,
+          background,
+          color: category ? WHITE : MUTED,
+        },
+        {
+          text: row.value.toFixed(1),
+          center: true,
+          bold: category || domain,
+          background,
+          color: category ? WHITE : MUTED,
+        },
+        {
+          text: row.level ? up(REPORT_RISK_LABEL[row.level]) : "SIN RESULTADO",
+          level: row.level,
+          center: true,
+        },
       ];
     });
-    pdf.table(["Categoría / Dominio / Dimensión", "Nivel", "Puntos"], [382, 64, 54], rows, {
+    pdf.table(["Categoría / Dominio / Dimensión", "Ítems", "Puntos", "Nivel"], [300, 82, 54, 64], rows, {
       size: 9.5, padding: 4.5, headerSize: 9.5, headerPadding: 6, inset: 6, after: 4,
     });
   } else {
@@ -355,7 +397,7 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
         const row: Cell[] = [
           { text: question.number != null ? String(question.number) : String(sequential), center: true },
           { text: question.text },
-          { text: up(reportAnswer(form, question, guide)) },
+          { text: up(reportAnswer(form, question, guide)), center: guide.key === "nom035_guia1" },
         ];
         if (form.scoring) {
           row.push({ text: reportItemPoints(form, question, guide)?.toString() ?? "—", center: true });
@@ -443,7 +485,9 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
   };
 
   pdf.newPage();
-  pdf.text("AVISO DE CONFIDENCIALIDAD Y USO DE LA INFORMACIÓN", { size: 12, bold: true, color: BLUE, after: 14 });
+  pdf.text("AVISO DE CONFIDENCIALIDAD Y USO DE LA INFORMACIÓN", {
+    size: 12, bold: true, color: BLUE, after: 14, lineHeight: 1.55,
+  });
   pdf.text(
     `${companyName} informa que la información contenida en este reporte corresponde a los resultados individuales de las guías de referencia y las respuestas proporcionadas por el trabajador, realizada conforme a la NOM-035-STPS.`,
     { size: 11, justify: true, after: 12 },
@@ -468,90 +512,74 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
   pdf.text("Más información: www.gestionach.com", { size: 11, bold: true, color: BLUE, after: 22 });
 
   const signatureTable = () => {
-    // Tabla de firmas (2 columnas), como en la plantilla del Doc.
+    // Tabla 2×2: arriba espacio de firma, abajo datos (como en la plantilla del Doc).
     const inset = 10;
-    const headerSize = 9;
-    const bodySize = 8.5;
-    const headerHeight = 28;
-    const signGap = 42;
-    const lineGap = 16;
+    const titleSize = 9;
+    const infoSize = 8.5;
+    const signHeight = 78;
+    const infoLineGap = 13;
+    const leftInfo = [employeeName, puestoLabel, downloadDate];
+    const rightInfo = [representativeName, downloadDate];
+    const infoLines = Math.max(leftInfo.filter(Boolean).length || 1, rightInfo.filter(Boolean).length || 1, 3);
+    const infoHeight = 14 + infoLines * infoLineGap;
+    const totalHeight = signHeight + infoHeight;
     const colWidth = pdf.width / 2;
-    const leftLines: Array<string | null> = [employeeName, puestoLabel, downloadDate];
-    const rightLines: Array<string | null> = [representativeName, downloadDate];
-    const rowCount = Math.max(leftLines.length, rightLines.length);
-    const bodyHeight = signGap + rowCount * lineGap + 10;
-    const totalHeight = headerHeight + bodyHeight;
     pdf.ensure(totalHeight + 8);
 
     const top = pdf.y;
-    const bodyTop = top - headerHeight;
+    const mid = top - signHeight;
     const bottom = top - totalHeight;
 
+    // Contorno + separadores (2 columnas × 2 filas).
     pdf.page.drawRectangle({
       x: pdf.left, y: bottom, width: pdf.width, height: totalHeight,
-      borderColor: LINE, borderWidth: 0.8,
-    });
-    pdf.page.drawLine({
-      start: { x: pdf.left, y: bodyTop },
-      end: { x: pdf.left + pdf.width, y: bodyTop },
-      thickness: 0.8,
-      color: LINE,
+      borderColor: LINE, borderWidth: 0.9,
     });
     pdf.page.drawLine({
       start: { x: pdf.left + colWidth, y: top },
       end: { x: pdf.left + colWidth, y: bottom },
-      thickness: 0.8,
+      thickness: 0.9,
+      color: LINE,
+    });
+    pdf.page.drawLine({
+      start: { x: pdf.left, y: mid },
+      end: { x: pdf.left + pdf.width, y: mid },
+      thickness: 0.9,
       color: LINE,
     });
 
-    const headers = ["FIRMA TRABAJADOR", "FIRMA REPRESENTANTE DE LA EMPRESA"] as const;
-    headers.forEach((label, index) => {
+    const titles = ["FIRMA TRABAJADOR", "FIRMA REPRESENTANTE DE LA EMPRESA"] as const;
+    titles.forEach((label, index) => {
       const x = pdf.left + index * colWidth;
       pdf.page.drawText(label, {
-        x: x + (colWidth - bold.widthOfTextAtSize(label, headerSize)) / 2,
-        y: top - headerHeight / 2 - headerSize / 2,
-        size: headerSize,
+        x: x + (colWidth - bold.widthOfTextAtSize(label, titleSize)) / 2,
+        y: top - 16 - titleSize / 2,
+        size: titleSize,
         font: bold,
         color: INK,
       });
     });
 
-    const fillCol = (x: number, lines: Array<string | null>) => {
-      const lineY = bodyTop - signGap;
-      pdf.page.drawLine({
-        start: { x: x + inset, y: lineY },
-        end: { x: x + colWidth - inset, y: lineY },
-        thickness: 0.7,
-        color: MUTED,
-      });
-      let y = lineY - 14;
-      for (let i = 0; i < rowCount; i += 1) {
-        const text = lines[i] ?? null;
-        if (text) {
-          const wrapped = pdf.wrap(text, colWidth - inset * 2, bodySize, regular);
-          wrapped.forEach((line, j) => {
-            pdf.page.drawText(line, {
-              x: x + (colWidth - regular.widthOfTextAtSize(line, bodySize)) / 2,
-              y: y - bodySize - j * bodySize * 1.2,
-              size: bodySize,
-              font: regular,
-              color: INK,
-            });
+    const fillInfo = (x: number, lines: Array<string | null>) => {
+      let y = mid - 12;
+      for (const value of lines) {
+        if (!value) continue;
+        const wrapped = pdf.wrap(value, colWidth - inset * 2, infoSize, bold);
+        wrapped.forEach((line, j) => {
+          pdf.page.drawText(line, {
+            x: x + (colWidth - bold.widthOfTextAtSize(line, infoSize)) / 2,
+            y: y - infoSize - j * infoSize * 1.15,
+            size: infoSize,
+            font: bold,
+            color: INK,
           });
-        } else if (i < lines.length) {
-          pdf.page.drawLine({
-            start: { x: x + inset, y: y - bodySize },
-            end: { x: x + colWidth - inset, y: y - bodySize },
-            thickness: 0.7,
-            color: MUTED,
-          });
-        }
-        y -= lineGap;
+        });
+        y -= infoLineGap * Math.max(1, wrapped.length);
       }
     };
 
-    fillCol(pdf.left, leftLines);
-    fillCol(pdf.left + colWidth, rightLines);
+    fillInfo(pdf.left, leftInfo);
+    fillInfo(pdf.left + colWidth, rightInfo);
     pdf.y = bottom - 8;
   };
 
@@ -561,7 +589,7 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
   pdf.newPage();
   pdf.text(
     "NOTIFICACIÓN DE RESULTADOS Y CANALIZACIÓN PARA ATENCIÓN PSICOLÓGICA",
-    { size: 11, bold: true, color: BLUE, after: 6 },
+    { size: 12, bold: true, color: BLUE, after: 14, lineHeight: 1.55 },
   );
   pdf.text(companyName, { size: 10, bold: true, after: 3 });
   pdf.text(`Fecha: ${downloadDate}`, { size: 9.5, after: 8 });
@@ -631,8 +659,8 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     if (manifestationText) {
       pdf.text(manifestationText, body);
     } else {
-      pdf.text(`[ ] Acepta la canalización. ${manifestationAccepted}`, body);
-      pdf.text(`[ ] No acepta la canalización. ${manifestationDeclined}`, body);
+      pdf.text(`[ ] Acepto la canalización. ${manifestationAccepted}`, body);
+      pdf.text(`[ ] No acepto canalización. ${manifestationDeclined}`, body);
     }
     pdf.text(
       "La firma de este apartado acredita que el trabajador fue informado sobre la canalización y los medios de atención disponibles. No representa por sí misma la aceptación de un tratamiento psicológico ni la autorización para compartir información clínica con la empresa.",
@@ -666,7 +694,7 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
     if (advisorLogo) {
       const advisorWidth = (advisorLogo.width / advisorLogo.height) * logoHeight;
       page.drawImage(advisorLogo, {
-        x: pdf.left + logoWidth + 4,
+        x: pdf.left + logoWidth + 14,
         y: 28,
         width: advisorWidth,
         height: logoHeight,
