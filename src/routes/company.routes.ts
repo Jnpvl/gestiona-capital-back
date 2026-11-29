@@ -10,7 +10,7 @@ const staffAuth = [authenticate, requireStaff()];
 
 export const companyRoutes = Router();
 
-companyRoutes.get("/:id/employees/:studentId/report", authenticate, requireStaff("admin"), individualReport);
+companyRoutes.get("/:id/employees/:studentId/report", ...staffAuth, individualReport);
 
 companyRoutes.get("/autocomplete", ...staffAuth, (req, res, next) =>
   companyController.autocomplete(req, res, next),

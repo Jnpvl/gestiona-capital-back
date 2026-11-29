@@ -86,6 +86,7 @@ test("la jerarquía conserva sumas y las dimensiones heredan el nivel de su domi
     for (const row of rows) {
       if (row.kind === "dimension") {
         assert.equal(row.level, domain?.level);
+        assert.ok(row.items?.length);
         dimensionTotal += row.value;
       } else {
         finishDomain(); dimensionTotal = 0;
