@@ -28,7 +28,9 @@ function mapListItem(
   };
 }
 
-function mapDetail(row: CompanyRecord & { students_count: string }): CompanyDetail {
+function mapDetail(
+  row: CompanyRecord & { students_count: string; created_by_staff_name?: string | null },
+): CompanyDetail {
   return {
     id: row.id,
     name: row.name,
@@ -53,6 +55,8 @@ function mapDetail(row: CompanyRecord & { students_count: string }): CompanyDeta
     hasAccess: !!row.access_email && !!row.password_hash,
     lastLoginAt: row.last_login_at ? row.last_login_at.toISOString() : null,
     studentsCount: Number(row.students_count),
+    createdByStaffId: row.created_by_staff_id ?? null,
+    createdByStaffName: row.created_by_staff_name ?? null,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
@@ -83,6 +87,11 @@ function buildWhereClause(filters: ListCompaniesFilters) {
     conditions.push(
       `(c.name_normalized LIKE $${index} OR UPPER(c.rfc) LIKE UPPER($${index}))`,
     );
+  }
+
+  if (filters.createdByStaffId) {
+    values.push(filters.createdByStaffId);
+    conditions.push(`c.created_by_staff_id = $${values.length}`);
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -130,13 +139,15 @@ export async function findCompaniesPaginated(
 }
 
 export async function findCompanyById(id: string): Promise<CompanyDetail | null> {
-  const { rows } = await pool.query<CompanyRecord & { students_count: string }>(
+  const { rows } = await pool.query<
+    CompanyRecord & { students_count: string; created_by_staff_name: string | null }
+  >(
     `SELECT c.*,
-            COUNT(s.id)::text AS students_count
+            (SELECT COUNT(*)::text FROM students s WHERE s.company_id = c.id) AS students_count,
+            st.name AS created_by_staff_name
      FROM companies c
-     LEFT JOIN students s ON s.company_id = c.id
+     LEFT JOIN staff st ON st.id = c.created_by_staff_id
      WHERE c.id = $1
-     GROUP BY c.id
      LIMIT 1`,
     [id],
   );
@@ -152,9 +163,10 @@ export async function createCompany(input: CreateCompanyInput): Promise<CompanyD
     `INSERT INTO companies (
        name, name_normalized, rfc,
        employer_representative, workers_representative, workers_count, activity_main, address,
-       address_street, address_exterior_number, address_interior_number, address_neighborhood, address_postal_code, address_city, address_municipality, address_state, address_country, address_between_street_1, address_between_street_2
+       address_street, address_exterior_number, address_interior_number, address_neighborhood, address_postal_code, address_city, address_municipality, address_state, address_country, address_between_street_1, address_between_street_2,
+       created_by_staff_id
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
      RETURNING *`,
     [
       trimmedName,
@@ -176,6 +188,7 @@ export async function createCompany(input: CreateCompanyInput): Promise<CompanyD
       input.addressCountry?.trim() || null,
       input.addressBetweenStreet1?.trim() || null,
       input.addressBetweenStreet2?.trim() || null,
+      input.createdByStaffId ?? null,
     ],
   );
 
@@ -196,6 +209,11 @@ export async function updateCompany(
 
   const name = input.name?.trim() ?? current.name;
   const normalized = normalizeCompanyName(name);
+
+  const createdByStaffId =
+    input.createdByStaffId !== undefined
+      ? input.createdByStaffId
+      : current.createdByStaffId;
 
   const { rows } = await pool.query<CompanyRecord>(
     `UPDATE companies
@@ -218,6 +236,7 @@ export async function updateCompany(
          address_country = $18,
          address_between_street_1 = $19,
          address_between_street_2 = $20,
+         created_by_staff_id = $21,
          updated_at = NOW()
      WHERE id = $6
      RETURNING id`,
@@ -246,6 +265,7 @@ export async function updateCompany(
       input.addressCountry !== undefined ? input.addressCountry?.trim() || null : current.addressCountry,
       input.addressBetweenStreet1 !== undefined ? input.addressBetweenStreet1?.trim() || null : current.addressBetweenStreet1,
       input.addressBetweenStreet2 !== undefined ? input.addressBetweenStreet2?.trim() || null : current.addressBetweenStreet2,
+      createdByStaffId,
     ],
   );
 

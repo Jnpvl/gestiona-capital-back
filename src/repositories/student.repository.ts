@@ -187,6 +187,12 @@ function buildWhereClause(filters: ListStudentsFilters) {
         WHERE e.student_id = s.id
           AND c.instructor_id = $${index}
       )
+      OR EXISTS (
+        SELECT 1
+        FROM companies co
+        WHERE co.id = s.company_id
+          AND co.created_by_staff_id = $${index}
+      )
     )`);
   }
 
@@ -272,6 +278,12 @@ export async function isStudentAccessibleToInstructor(
            INNER JOIN courses c ON c.id = e.course_id
            WHERE e.student_id = s.id
              AND c.instructor_id = $2
+         )
+         OR EXISTS (
+           SELECT 1
+           FROM companies co
+           WHERE co.id = s.company_id
+             AND co.created_by_staff_id = $2
          )
        )
      LIMIT 1`,

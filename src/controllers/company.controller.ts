@@ -32,7 +32,8 @@ function getParam(req: Request, name: string): string {
 export class CompanyController {
   async downloadEmployeesTemplate(req: Request, res: Response, next: NextFunction) {
     try {
-      await companyService.getById(getParamId(req));
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       const buffer = await companyEmployeesImportService.buildTemplate();
       res.setHeader(
         "Content-Type",
@@ -54,6 +55,7 @@ export class CompanyController {
         return;
       }
       const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       const { sendWelcomeEmail, evaluationYear } = companyEmployeeImportOptionsSchema.parse(req.body ?? {});
       const result = await companyEmployeesImportService.importExcel(
         getParamId(req),
@@ -68,8 +70,9 @@ export class CompanyController {
 
   async list(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const filters = listCompaniesQuerySchema.parse(req.query);
-      const result = await companyService.list(filters);
+      const result = await companyService.list(filters, scope);
       res.json(result);
     } catch (error) {
       next(error);
@@ -78,8 +81,9 @@ export class CompanyController {
 
   async autocomplete(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const { search } = listCompaniesQuerySchema.parse(req.query);
-      const result = await companyService.listForAutocomplete(search);
+      const result = await companyService.listForAutocomplete(search, scope);
       res.json(result);
     } catch (error) {
       next(error);
@@ -88,7 +92,8 @@ export class CompanyController {
 
   async getById(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await companyService.getById(getParamId(req));
+      const scope = getStaffScopeFromRequest(req);
+      const result = await companyService.getById(getParamId(req), scope);
       res.json(result);
     } catch (error) {
       next(error);
@@ -97,8 +102,9 @@ export class CompanyController {
 
   async create(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const input = createCompanySchema.parse(req.body);
-      const result = await companyService.create(input);
+      const result = await companyService.create(input, scope);
       res.status(201).json(result);
     } catch (error) {
       next(error);
@@ -107,8 +113,9 @@ export class CompanyController {
 
   async updateAccess(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const input = companyAccessSchema.parse(req.body);
-      res.json(await companyService.updateAccess(getParamId(req), input));
+      res.json(await companyService.updateAccess(getParamId(req), input, scope));
     } catch (error) {
       next(error);
     }
@@ -116,8 +123,9 @@ export class CompanyController {
 
   async update(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const input = updateCompanySchema.parse(req.body);
-      const result = await companyService.update(getParamId(req), input);
+      const result = await companyService.update(getParamId(req), input, scope);
       res.json(result);
     } catch (error) {
       next(error);
@@ -126,7 +134,8 @@ export class CompanyController {
 
   async listCourses(req: Request, res: Response, next: NextFunction) {
     try {
-      res.json(await companyService.listCourses(getParamId(req)));
+      const scope = getStaffScopeFromRequest(req);
+      res.json(await companyService.listCourses(getParamId(req), scope));
     } catch (error) {
       next(error);
     }
@@ -134,8 +143,9 @@ export class CompanyController {
 
   async getCourseDetail(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const courseId = Array.isArray(req.params.courseId) ? req.params.courseId[0] : req.params.courseId;
-      res.json(await companyService.getCourseDetail(getParamId(req), courseId));
+      res.json(await companyService.getCourseDetail(getParamId(req), courseId, scope));
     } catch (error) {
       next(error);
     }
@@ -143,8 +153,9 @@ export class CompanyController {
 
   async assignCourse(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
       const { courseId, deliveryMode } = assignCompanyCourseSchema.parse(req.body);
-      res.status(201).json(await companyService.assignCourse(getParamId(req), courseId, deliveryMode));
+      res.status(201).json(await companyService.assignCourse(getParamId(req), courseId, deliveryMode, scope));
     } catch (error) {
       next(error);
     }
@@ -152,6 +163,8 @@ export class CompanyController {
 
   async listPsychologists(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       res.json(await referralService.listPsychologists(getParamId(req)));
     } catch (error) {
       next(error);
@@ -160,6 +173,8 @@ export class CompanyController {
 
   async createPsychologist(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       const input = psychologistInputSchema.parse(req.body);
       res.status(201).json(await referralService.createPsychologist(getParamId(req), input));
     } catch (error) {
@@ -169,6 +184,8 @@ export class CompanyController {
 
   async updatePsychologist(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       const input = psychologistInputSchema.parse(req.body);
       res.json(
         await referralService.updatePsychologist(
@@ -184,6 +201,8 @@ export class CompanyController {
 
   async deletePsychologist(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       res.json(
         await referralService.deletePsychologist(getParamId(req), getParam(req, "psychologistId")),
       );
@@ -194,6 +213,8 @@ export class CompanyController {
 
   async getEmployeeReferral(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       const { year } = referralYearQuerySchema.parse(req.query);
       res.json(
         await referralService.getEmployeeReferral(
@@ -209,6 +230,8 @@ export class CompanyController {
 
   async saveEmployeeReferral(req: Request, res: Response, next: NextFunction) {
     try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(getParamId(req), scope);
       const { year } = referralYearQuerySchema.parse(req.query);
       const input = saveReferralSchema.parse(req.body);
       res.json(
@@ -227,8 +250,10 @@ export class CompanyController {
 
 export async function sendEmployeeAccess(req: Request, res: Response, next: NextFunction) {
   try {
-    const input = sendEmployeeAccessSchema.parse(req.body ?? {});
+    const scope = getStaffScopeFromRequest(req);
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    await companyService.assertStaffCanAccess(id, scope);
+    const input = sendEmployeeAccessSchema.parse(req.body ?? {});
     res.json(await employeeAccessService.send(id, input));
   } catch (error) {
     next(error);

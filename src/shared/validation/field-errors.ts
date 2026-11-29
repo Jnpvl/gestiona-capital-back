@@ -60,6 +60,7 @@ export const FIELD_LABELS: Record<string, string> = {
   modality: "Modalidad",
   deliveryMode: "Modalidad de impartición",
   instructorId: "Instructor",
+  createdByStaffId: "Instructor encargado",
   courseId: "Curso",
   lessonId: "Lección",
   blockId: "Bloque",

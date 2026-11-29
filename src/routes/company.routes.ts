@@ -24,11 +24,11 @@ companyRoutes.get("/:id", ...staffAuth, (req, res, next) =>
   companyController.getById(req, res, next),
 );
 
-companyRoutes.post("/", ...staffAuth, (req, res, next) =>
+companyRoutes.post("/", authenticate, requireStaff("admin"), (req, res, next) =>
   companyController.create(req, res, next),
 );
 
-companyRoutes.put("/:id/access", ...staffAuth, (req, res, next) =>
+companyRoutes.put("/:id/access", authenticate, requireStaff("admin"), (req, res, next) =>
   companyController.updateAccess(req, res, next),
 );
 
