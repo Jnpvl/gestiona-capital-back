@@ -108,12 +108,17 @@ export async function loadIndividualReport(companyId: string, studentId: string,
     referral?.conclusion?.trim() || null,
   ].filter(Boolean).join(" · ") || null;
 
+  // Fecha de descarga del individual = cuando se completó la guía del reporte (II/III), o Guía I.
+  const reportCompletedAt = included.find(g => g.key === riskGuide)?.completedAt
+    ?? included.find(g => g.key === "nom035_guia1")?.completedAt
+    ?? null;
+
   return {
     company,
     employee: { id: employee.id, name: employee.name, curp: employee.curp },
     year,
     evaluationStartedAt: assignmentStart.rows[0]?.started_at?.toISOString() ?? null,
-    generatedAt: new Date().toISOString(),
+    generatedAt: reportCompletedAt ?? new Date().toISOString(),
     riskGuide,
     guides: included,
     referralStatus: referral?.status ?? null,
