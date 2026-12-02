@@ -67,8 +67,10 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
         : (assignedFormKeys.includes("nom035_guia3") ? "nom035_guia3" : assignedFormKeys.includes("nom035_guia2") ? "nom035_guia2" : null);
     const [guide3Sampling, completedResponseCounts, completedResponses, demographicProfiles] = await Promise.all([
       riskGuide === "nom035_guia3" ? findGuideSampling(companyId, "nom035_guia3", year) : Promise.resolve(null),
-      pool.query<{ form_key: string; completed: string }>(
-        `SELECT r.form_key, COUNT(DISTINCT r.student_id) FILTER (WHERE r.status = 'completed')::text AS completed
+      pool.query<{ form_key: string; completed: string; surveyed: string }>(
+        `SELECT r.form_key,
+                COUNT(DISTINCT r.student_id) FILTER (WHERE r.status = 'completed')::text AS completed,
+                COUNT(DISTINCT r.student_id)::text AS surveyed
            FROM form_responses r
            JOIN form_assignments a ON a.id = r.assignment_id
           WHERE a.company_id = $1 AND a.evaluation_year = $2
@@ -80,7 +82,9 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
       findCompanyDemographics(companyId, year),
     ]);
     const completedByGuide = new Map(completedResponseCounts.rows.map(row => [row.form_key, Number(row.completed)]));
+    const surveyedByGuide = new Map(completedResponseCounts.rows.map(row => [row.form_key, Number(row.surveyed)]));
     const workersTotal = company.workersCount ?? company.studentsCount;
+    const guide1Surveyed = surveyedByGuide.get("nom035_guia1") ?? 0;
     const guide1Responses = completedResponses.filter(row => row.formKey === "nom035_guia1");
     const guide1ClinicalResponses = guide1Responses.filter(row => scoreForm(FORM_DEFINITIONS.nom035_guia1, row.answers).requiresClinicalAssessment);
     const clinicalCount = guide1ClinicalResponses.length;
@@ -111,6 +115,7 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
         groups.set(name, group);
       }
       return {
+        id: question.id,
         name: question.text.replace(/:$/, ""),
         groups: [...groups.entries()].map(([name, group]) => ({ name, ...group }))
           .sort((a, b) => b.evaluations - a.evaluations || a.name.localeCompare(b.name, "es")),
@@ -191,16 +196,36 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
       const label = departmentQuestion?.options?.find(option => option.value === raw)?.label ?? raw;
       return [profile.student_id, label] as const;
     }));
-    const riskDepartmentFindings = new Map<string, { critical: Set<string>; medium: Set<string> }>();
+    // Departamentos por puntaje promedio del dominio (Guía II/III), no por conteo individual de niveles.
+    const domainCutoffsByName = new Map<string, number[]>(
+      (riskGuide ? FORM_DEFINITIONS[riskGuide].scoring?.categories ?? [] : []).flatMap(category =>
+        category.domains.map(domain => [domain.name, [...domain.cutoffs]] as const),
+      ),
+    );
+    const departmentDomainTotals = new Map<string, Map<string, { sum: number; count: number }>>();
     for (const row of riskResponses) {
       const department = departmentByStudent.get(row.studentId)?.toLocaleUpperCase("es-MX") || "SIN DEPARTAMENTO REGISTRADO";
       const score = scoreForm(FORM_DEFINITIONS[riskGuide!], row.answers);
       for (const domain of score.domains ?? []) {
-        const findings = riskDepartmentFindings.get(domain.name) ?? { critical: new Set<string>(), medium: new Set<string>() };
-        if (domain.level === "alto" || domain.level === "muy_alto") findings.critical.add(department);
-        else if (domain.level === "medio") findings.medium.add(department);
-        riskDepartmentFindings.set(domain.name, findings);
+        const byDepartment = departmentDomainTotals.get(domain.name) ?? new Map();
+        const stats = byDepartment.get(department) ?? { sum: 0, count: 0 };
+        stats.sum += domain.value;
+        stats.count += 1;
+        byDepartment.set(department, stats);
+        departmentDomainTotals.set(domain.name, byDepartment);
       }
+    }
+    const riskDepartmentFindings = new Map<string, { critical: Set<string>; medium: Set<string> }>();
+    for (const [domainName, byDepartment] of departmentDomainTotals) {
+      const cutoffs = domainCutoffsByName.get(domainName) ?? [];
+      const findings = { critical: new Set<string>(), medium: new Set<string>() };
+      for (const [department, stats] of byDepartment) {
+        if (!stats.count || !cutoffs.length) continue;
+        const level = riskLevel(stats.sum / stats.count, cutoffs);
+        if (level === "alto" || level === "muy_alto") findings.critical.add(department);
+        else if (level === "medio") findings.medium.add(department);
+      }
+      riskDepartmentFindings.set(domainName, findings);
     }
     const riskDepartmentRows = [...riskDepartmentFindings.entries()].map(([domainName, findings]) => ({
       domainName,
@@ -236,14 +261,17 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
       company.addressCountry,
     ].map(part => part?.trim()).filter((part): part is string => !!part);
     const bytes = await renderGeneralReportPreview({
+      companyId,
       companyName: company.name,
       companyAddress: addressParts.length ? addressParts.join(", ") : company.address?.trim() || "",
       activityMain: company.activityMain?.trim() || "",
       workersTotal,
       guide1Completed: completedByGuide.get("nom035_guia1") ?? 0,
+      guide1Surveyed,
       riskGuide,
+      riskGuideSurveyed: riskGuide ? surveyedByGuide.get(riskGuide) ?? 0 : 0,
       riskEvaluationsCompleted: riskGuide ? completedByGuide.get(riskGuide) ?? 0 : 0,
-      riskSampleSize: representativeSampleSize(workersTotal),
+      riskSampleSize: representativeSampleSize(guide1Surveyed || workersTotal),
       guide3SamplingMode: guide3Sampling?.mode ?? null,
       executiveResults: {
         evaluations: riskScores.length,
@@ -268,7 +296,8 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
       demographicSections,
       demographicEvaluations,
       year,
-      generatedAt: new Date().toISOString(),
+      // Fecha de descarga del global = último cuestionario completado (I/II/III).
+      generatedAt: evaluationPeriod.rows[0]?.completed_at?.toISOString() ?? new Date().toISOString(),
       periodStartAt: evaluationPeriod.rows[0]?.started_at?.toISOString() ?? null,
       periodEndAt: evaluationPeriod.rows[0]?.completed_at?.toISOString() ?? null,
       advisorLogoUrl: advisor.rows[0]?.logo_url ?? null,
