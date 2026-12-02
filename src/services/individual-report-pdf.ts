@@ -96,7 +96,12 @@ export async function renderGeneralReportPreview(input: {
   demographicSections: {
     id?: string;
     name: string;
-    groups: { name: string; evaluations: number; levels: Record<RiskLevel, number> }[];
+    groups: {
+      name: string;
+      evaluations: number;
+      levels: Record<RiskLevel, number>;
+      globalLevel?: RiskLevel | null;
+    }[];
   }[];
   demographicEvaluations: number;
   advisorLogoUrl?: string | null;
@@ -985,12 +990,14 @@ export async function renderGeneralReportPreview(input: {
     .filter(field => field.groups.length && Number.isFinite(demographicFieldRank(field)))
     .sort((a, b) => demographicFieldRank(a) - demographicFieldRank(b));
   const barHeight = 14;
-  // Columnas: barra | total | %, alineadas al margen derecho.
+  // Columnas: barra | total | nivel | %, alineadas al margen derecho.
   const demographicRight = demographicMargin + demographicWidth;
-  const percentColWidth = 48;
-  const totalColWidth = 36;
+  const percentColWidth = 44;
+  const levelColWidth = 58;
+  const totalColWidth = 32;
   const percentColX = demographicRight - percentColWidth;
-  const totalColX = percentColX - totalColWidth;
+  const levelColX = percentColX - levelColWidth;
+  const totalColX = levelColX - totalColWidth;
   const barMaxWidth = totalColX - demographicMargin - 10;
   ensureDemographicSpace(28);
   let legendX = demographicMargin;
@@ -1021,9 +1028,17 @@ export async function renderGeneralReportPreview(input: {
       x: demographicMargin, y: demographicY, size: 7.5, font: bold, color: muted,
     });
     const totalHeader = "Total";
+    const levelHeader = "Nivel";
     const percentHeader = "%";
     demographicPage.drawText(totalHeader, {
       x: totalColX + totalColWidth - bold.widthOfTextAtSize(totalHeader, 7.5),
+      y: demographicY,
+      size: 7.5,
+      font: bold,
+      color: muted,
+    });
+    demographicPage.drawText(levelHeader, {
+      x: levelColX + levelColWidth - bold.widthOfTextAtSize(levelHeader, 7.5),
       y: demographicY,
       size: 7.5,
       font: bold,
@@ -1051,6 +1066,9 @@ export async function renderGeneralReportPreview(input: {
         x: demographicMargin, y: demographicY, size: 8.5, font: regular, color: distributionInk,
       });
       const totalText = String(group.evaluations);
+      const levelText = group.globalLevel
+        ? REPORT_RISK_LABEL[group.globalLevel].toLocaleUpperCase("es-MX")
+        : "—";
       const percentText = `${share.toFixed(1)}%`;
       demographicPage.drawText(totalText, {
         x: totalColX + totalColWidth - bold.widthOfTextAtSize(totalText, 8.5),
@@ -1058,6 +1076,13 @@ export async function renderGeneralReportPreview(input: {
         size: 8.5,
         font: bold,
         color: distributionInk,
+      });
+      demographicPage.drawText(levelText, {
+        x: levelColX + levelColWidth - bold.widthOfTextAtSize(levelText, 7.5),
+        y: demographicY,
+        size: 7.5,
+        font: bold,
+        color: group.globalLevel ? RISK[group.globalLevel] : distributionInk,
       });
       demographicPage.drawText(percentText, {
         x: demographicRight - bold.widthOfTextAtSize(percentText, 8.5),

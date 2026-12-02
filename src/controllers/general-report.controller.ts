@@ -100,16 +100,18 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
     const demographicEvaluations = new Set(demographicRows
       .filter(profile => !!riskByStudent.get(profile.student_id)?.final)
       .map(profile => profile.student_id)).size;
+    const finalCutoffs = riskGuide ? FORM_DEFINITIONS[riskGuide].scoring?.finalCutoffs ?? [] : [];
     const demographicSections = FORM_DEFINITIONS.nom035_guia5.sections.flatMap(section => section.questions.map(question => {
-      const groups = new Map<string, { evaluations: number; levels: Record<RiskLevel, number> }>();
+      const groups = new Map<string, { evaluations: number; scoreSum: number; levels: Record<RiskLevel, number> }>();
       for (const profile of demographicRows) {
         const raw = profile.answers[question.id]?.trim();
         if (!raw) continue;
         const name = question.options?.find(option => option.value === raw)?.label ?? raw;
-        const group = groups.get(name) ?? { evaluations: 0, levels: { nulo: 0, bajo: 0, medio: 0, alto: 0, muy_alto: 0 } };
+        const group = groups.get(name) ?? { evaluations: 0, scoreSum: 0, levels: { nulo: 0, bajo: 0, medio: 0, alto: 0, muy_alto: 0 } };
         const result = riskByStudent.get(profile.student_id)?.final;
         if (result) {
           group.evaluations++;
+          group.scoreSum += result.value;
           group.levels[result.level]++;
         }
         groups.set(name, group);
@@ -117,8 +119,18 @@ export async function generalReportPreview(req: Request, res: Response, next: Ne
       return {
         id: question.id,
         name: question.text.replace(/:$/, ""),
-        groups: [...groups.entries()].map(([name, group]) => ({ name, ...group }))
-          .sort((a, b) => b.evaluations - a.evaluations || a.name.localeCompare(b.name, "es")),
+        groups: [...groups.entries()].map(([name, group]) => {
+          const averageScore = group.evaluations > 0 ? group.scoreSum / group.evaluations : null;
+          const globalLevel = averageScore != null && finalCutoffs.length
+            ? riskLevel(averageScore, finalCutoffs)
+            : null;
+          return {
+            name,
+            evaluations: group.evaluations,
+            levels: group.levels,
+            globalLevel,
+          };
+        }).sort((a, b) => b.evaluations - a.evaluations || a.name.localeCompare(b.name, "es")),
       };
     }).filter(field => field.groups.length));
     const riskHierarchies = riskGuide
