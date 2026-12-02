@@ -39,7 +39,9 @@ export async function individualReport(req: Request, res: Response, next: NextFu
     const { year, guide } = query.parse(req.query);
     const report = await generateIndividualReport(companyId, studentId, year, guide);
     res.setHeader("Cache-Control", "private, no-store");
-    res.type("application/pdf").attachment(report.filename).send(Buffer.from(report.bytes));
+    // inline: permite vista previa en iframe; la descarga se hace desde el cliente con el blob.
+    res.setHeader("Content-Disposition", `inline; filename="${report.filename}"`);
+    res.type("application/pdf").send(Buffer.from(report.bytes));
   } catch (error) {
     next(error);
   }
