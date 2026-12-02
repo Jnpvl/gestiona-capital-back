@@ -1426,7 +1426,7 @@ export async function renderGeneralReportPreview(input: {
           if (index === correctiveHeaders.length - 1) correctiveY -= cellHeight;
         });
       };
-      correctivePage.drawText("PARA EL PLAN DE INTERVENCIÓN CORRECTIVO:", {
+      correctivePage.drawText("PLAN DE INTERVENCIÓN CORRECTIVO:", {
         x: correctiveMargin, y: correctiveY, size: 12, font: bold, color: blue,
       });
       correctiveY -= 45;
