@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { individualReport } from "../controllers/individual-report.controller";
+import { generalReportPreview } from "../controllers/general-report.controller";
 import { companyPortalController as c } from "../controllers/company-portal.controller";
 import { authenticate, requireCompany } from "../middleware/auth.middleware";
 
@@ -8,6 +9,7 @@ export const companyPortalRoutes = Router();
 companyPortalRoutes.use(authenticate, requireCompany());
 
 companyPortalRoutes.get("/employees/:studentId/report", individualReport);
+companyPortalRoutes.get("/reports/general/preview", generalReportPreview);
 
 companyPortalRoutes.get("/profile", (req, res, next) => c.profile(req, res, next));
 companyPortalRoutes.get("/employees", (req, res, next) => c.employees(req, res, next));
