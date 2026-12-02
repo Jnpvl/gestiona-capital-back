@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { individualReport } from "../controllers/individual-report.controller";
+import { generalReportPreview } from "../controllers/general-report.controller";
 import { sendEmployeeAccess } from "../controllers/company.controller";
 import { companyController } from "../controllers/company.controller";
 import { formController } from "../controllers/form.controller";
@@ -11,6 +12,7 @@ const staffAuth = [authenticate, requireStaff()];
 export const companyRoutes = Router();
 
 companyRoutes.get("/:id/employees/:studentId/report", ...staffAuth, individualReport);
+companyRoutes.get("/:id/reports/general/preview", ...staffAuth, generalReportPreview);
 
 companyRoutes.get("/autocomplete", ...staffAuth, (req, res, next) =>
   companyController.autocomplete(req, res, next),
