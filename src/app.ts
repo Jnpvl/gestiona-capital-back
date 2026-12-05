@@ -23,10 +23,21 @@ export function createApp() {
       "http://localhost:3000",
     ].filter(Boolean),
   );
+  const isAllowedOrigin = (origin?: string) => {
+    if (!origin) return true;
+    if (allowedOrigins.has(origin)) return true;
+    // Temporary share tunnels (Cloudflare quick tunnel).
+    try {
+      const host = new URL(origin).hostname;
+      return host.endsWith(".trycloudflare.com");
+    } catch {
+      return false;
+    }
+  };
   app.use(
     cors({
       origin(origin, callback) {
-        if (!origin || allowedOrigins.has(origin)) {
+        if (isAllowedOrigin(origin)) {
           callback(null, true);
           return;
         }

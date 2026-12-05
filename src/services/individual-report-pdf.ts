@@ -120,6 +120,7 @@ export async function renderGeneralReportPreview(input: {
   const blue = rgb(0.18, 0.19, 0.57);
   const ink = rgb(0.16, 0.16, 0.18);
   const muted = rgb(0.42, 0.43, 0.46);
+  const dynamicBlack = rgb(0, 0, 0);
   const white = rgb(1, 1, 1);
   const pageWidth = 612;
   const pageHeight = 792;
@@ -129,7 +130,7 @@ export async function renderGeneralReportPreview(input: {
   const BODY_SIZE = 11;
   const BODY_GAP = 13;
   const PAGE_BOTTOM = 72;
-  const PAGE_TOP = 742;
+  const PAGE_TOP = 724;
 
   // Portada oscura a página completa con marca de agua.
   try {
@@ -203,9 +204,8 @@ export async function renderGeneralReportPreview(input: {
     x: margin, y: coverY, size: reportSize, font: regular, color: white,
   });
 
-  const company = input.companyName.trim().toLocaleUpperCase("es-MX");
-  const footerDate = (longDate(input.periodEndAt) ?? longDate(input.generatedAt) ?? "SIN FECHA")
-    .toLocaleUpperCase("es-MX");
+  const company = normalizeDynamicText(input.companyName);
+  const footerDate = longDate(input.periodEndAt) ?? longDate(input.generatedAt) ?? "Sin fecha";
   const footerSize = 10;
   const wrapFooter = (text: string) => {
     const lines: string[] = [];
@@ -236,8 +236,19 @@ export async function renderGeneralReportPreview(input: {
   const contentsPage = doc.addPage([612, 792]);
   const contentX = 58;
   const pageNumberColumn = 520;
-  let y = 724;
-  contentsPage.drawText("CONTENIDO", { x: contentX, y, size: 20, font: bold, color: blue });
+  let y = PAGE_TOP;
+  {
+    const contentsTitle = "CONTENIDO";
+    const contentsTitleSize = 20;
+    const contentsTitleWidth = bold.widthOfTextAtSize(contentsTitle, contentsTitleSize);
+    contentsPage.drawText(contentsTitle, {
+      x: (pageWidth - contentsTitleWidth) / 2,
+      y,
+      size: contentsTitleSize,
+      font: bold,
+      color: blue,
+    });
+  }
   y -= 48;
   type TocSection = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H";
   const sectionStartPage: Partial<Record<TocSection, number>> = {};
@@ -305,7 +316,17 @@ export async function renderGeneralReportPreview(input: {
   const PARA_AFTER = 10;
   const SECTION_BEFORE = 16;
   const SECTION_AFTER = 14;
-  const infoWrap = (text: string, x: number, maxWidth: number, font: PDFFont, size: number, lineGap: number, justify = false, after = PARA_AFTER) => {
+  const infoWrap = (
+    text: string,
+    x: number,
+    maxWidth: number,
+    font: PDFFont,
+    size: number,
+    lineGap: number,
+    justify = false,
+    after = PARA_AFTER,
+    color = infoInk,
+  ) => {
     const lines: string[] = [];
     for (const paragraph of text.split(/\r?\n/)) {
       let line = "";
@@ -326,10 +347,10 @@ export async function renderGeneralReportPreview(input: {
         const gap = (maxWidth - wordsWidth) / (words.length - 1);
         let currentX = x;
         for (const word of words) {
-          infoPage.drawText(word, { x: currentX, y: infoY, size, font, color: infoInk });
+          infoPage.drawText(word, { x: currentX, y: infoY, size, font, color });
           currentX += font.widthOfTextAtSize(word, size) + gap;
         }
-      } else infoPage.drawText(textLine, { x, y: infoY, size, font, color: infoInk });
+      } else infoPage.drawText(textLine, { x, y: infoY, size, font, color });
       infoY -= lineGap;
     });
     infoY -= after;
@@ -341,16 +362,32 @@ export async function renderGeneralReportPreview(input: {
     infoPage.drawText(text, { x: infoMargin, y: infoY, size: 12, font: bold, color: blue });
     infoY -= SECTION_AFTER;
   };
-  infoPage.drawText("REPORTE EMPRESARIAL", { x: infoMargin, y: infoY, size: 20, font: bold, color: blue });
-  infoY -= 28;
-  infoWrap("NOM-035-STPS - FACTORES DE RIESGO PSICOSOCIAL EN EL TRABAJO: IDENTIFICACIÓN, ANÁLISIS Y PREVENCIÓN", infoMargin, infoWidth, bold, 12, 15, true, 8);
-  infoWrap(`Periodo de evaluación: ${(longDate(input.periodStartAt) ?? "Sin fecha de asignación registrada").toLocaleUpperCase("es-MX")} al ${(longDate(input.periodEndAt) ?? "Pendiente de conclusión").toLocaleUpperCase("es-MX")}`, infoMargin, infoWidth, regular, BODY_SIZE, BODY_GAP, false, 6);
+  {
+    const reportTitle = "REPORTE EMPRESARIAL";
+    const reportTitleSize = 20;
+    const reportTitleWidth = bold.widthOfTextAtSize(reportTitle, reportTitleSize);
+    infoPage.drawText(reportTitle, {
+      x: infoMargin + (infoWidth - reportTitleWidth) / 2,
+      y: infoY,
+      size: reportTitleSize,
+      font: bold,
+      color: blue,
+    });
+  }
+  // Separación extra entre el título y el subtítulo NOM-035.
+  infoY -= 42;
+  infoWrap("NOM-035-STPS - FACTORES DE RIESGO PSICOSOCIAL EN EL TRABAJO: IDENTIFICACIÓN, ANÁLISIS Y PREVENCIÓN", infoMargin, infoWidth, bold, 12, 15, true, 18);
+  infoWrap(`Periodo de evaluación: ${longDate(input.periodStartAt) ?? "Sin fecha de asignación registrada"} al ${longDate(input.periodEndAt) ?? "Pendiente de conclusión"}`, infoMargin, infoWidth, regular, BODY_SIZE, BODY_GAP, false, 6);
 
+  // Baja un poco más el bloque del inciso A).
+  infoY -= 10;
   sectionHeading("A) DATOS DEL CENTRO DE TRABAJO VERIFICADO");
+  // Separación extra entre el encabezado A) y el primer campo numerado.
+  infoY -= 18;
   const field = (label: string, value: string) => {
     const size = BODY_SIZE;
     const lineStep = BODY_GAP;
-    const normalizedValue = (value || "No registrado").trim().toLocaleUpperCase("es-MX");
+    const normalizedValue = normalizeDynamicText(value);
     const labelWidth = bold.widthOfTextAtSize(label, size);
     const valueX = infoMargin + labelWidth + 5;
     const firstLineWidth = infoMargin + infoWidth - valueX;
@@ -367,7 +404,7 @@ export async function renderGeneralReportPreview(input: {
     }
     if (valueLine) valueLines.push(valueLine);
     ensureInfoSpace(Math.max(1, valueLines.length) * lineStep + 8);
-    infoPage.drawText(label, { x: infoMargin, y: infoY, size, font: bold, color: infoInk });
+    infoPage.drawText(label, { x: infoMargin, y: infoY, size, font: bold, color: dynamicBlack });
     valueLines.forEach((line, index) => infoPage.drawText(line, {
       x: index === 0 ? valueX : infoMargin + 15,
       y: infoY - index * lineStep,
@@ -378,17 +415,21 @@ export async function renderGeneralReportPreview(input: {
     infoY -= Math.max(1, valueLines.length) * lineStep;
     infoY -= 8;
   };
-  field("1. Nombre, denominación o razón social:", input.companyName.trim().toLocaleUpperCase("es-MX"));
+  field("1. Nombre, denominación o razón social:", input.companyName.trim());
   field("2. Domicilio:", input.companyAddress);
   field("3. Actividad principal:", input.activityMain);
 
   sectionHeading("B) OBJETIVO DEL REPORTE EN CUMPLIMIENTO CON LA NOM-035-STPS");
+  // Separación extra entre el encabezado B) y su párrafo.
+  infoY -= 12;
   infoWrap(
     "El presente reporte técnico tiene como objetivo fundamental establecer el diagnóstico integral de los factores de riesgo psicosocial en el centro de trabajo, en estricto apego a los numerales 7.1, 7.2 y 8.1 de la Norma Oficial Mexicana NOM-035-STPS. Se busca identificar las condiciones organizacionales que pueden afectar la salud mental y el bienestar de los colaboradores, promoviendo con ello un entorno laboral favorable y previniendo actos de violencia laboral, tal como lo mandata la Ley Federal del Trabajo en sus artículos relativos al trabajo digno y decente.",
-    infoMargin, infoWidth, regular, BODY_SIZE, BODY_GAP, true, PARA_AFTER,
+    infoMargin, infoWidth, regular, BODY_SIZE, BODY_SIZE * 1.5, true, PARA_AFTER,
   );
   sectionHeading("C) ACTIVIDAD PRINCIPAL");
-  infoWrap((input.activityMain || "No registrada").trim().toLocaleUpperCase("es-MX"), infoMargin, infoWidth, regular, BODY_SIZE, BODY_GAP, false, PARA_AFTER);
+  // Separación ligera entre el encabezado C) y su contenido.
+  infoY -= 8;
+  infoWrap(normalizeDynamicText(input.activityMain), infoMargin, infoWidth, regular, BODY_SIZE, BODY_GAP, false, PARA_AFTER, infoInk);
 
   // Página 4: método y criterios NOM-035.
   let methodPage = doc.addPage([612, 792]);
@@ -424,7 +465,8 @@ export async function renderGeneralReportPreview(input: {
     const maxWidth = options.width ?? methodWidth;
     const size = options.size ?? BODY_SIZE;
     const font = options.font ?? regular;
-    const gap = options.gap ?? BODY_GAP;
+    // Mismo interlineado 1.5 que el párrafo del inciso B).
+    const gap = options.gap ?? size * 1.5;
     const lines = wrapMethod(text, font, size, maxWidth);
     if (options.keepWithHeading) ensureMethodSpace(options.keepWithHeading + Math.min(lines.length, 3) * gap);
     lines.forEach((line, index) => {
@@ -449,7 +491,7 @@ export async function renderGeneralReportPreview(input: {
     methodPage.drawText(text, { x: methodMargin, y: methodY, size, font: bold, color: blue });
     methodY -= 16;
   };
-  methodPage.drawText("D) MÉTODO UTILIZADO: CONFORME AL NUMERAL 7.4 DE LA NOM-035-STPS-2018", {
+  methodPage.drawText("D) MÉTODO UTILIZADO: CONFORME AL NUMERAL 7.4 DE LA NOM-035-STPS", {
     x: methodMargin, y: methodY, size: 12, font: bold, color: blue,
   });
   methodY -= 26;
@@ -462,9 +504,9 @@ export async function renderGeneralReportPreview(input: {
   const guide1Pct = guide1Surveyed > 0
     ? ((input.guide1Completed / guide1Surveyed) * 100).toFixed(1).replace(".", ",")
     : "0,0";
-  const companyUpper = input.companyName.trim().toLocaleUpperCase("es-MX");
+  const companyLabel = normalizeDynamicText(input.companyName);
   methodParagraph(
-    `Para identificar a los trabajadores del centro de trabajo ${companyUpper} que fueron sujetos a acontecimientos traumáticos severos durante o con motivo del trabajo, se aplicó el cuestionario de la Guía de Referencia I a ${guide1Pct}% de los encuestados (${input.guide1Completed} de ${guide1Surveyed} encuestados), en cumplimiento con los numerales 5.5 y 10.2 de la NOM-035-STPS.`,
+    `Para identificar a los trabajadores del centro de trabajo ${companyLabel} que fueron sujetos a acontecimientos traumáticos severos durante o con motivo del trabajo, se aplicó el cuestionario de la Guía de Referencia I a ${guide1Pct}% de los encuestados (${input.guide1Completed} de ${guide1Surveyed} encuestados), en cumplimiento con los numerales 5.5 y 10.2 de la NOM-035-STPS.`,
     { justify: true },
   );
   methodY -= 6;
@@ -475,31 +517,31 @@ export async function renderGeneralReportPreview(input: {
   methodY -= BODY_GAP + 4;
   const guideLabel = input.riskGuide === "nom035_guia3" ? "Guía de Referencia III" : input.riskGuide === "nom035_guia2" ? "Guía de Referencia II" : null;
   const guideScope = input.riskGuide === "nom035_guia3"
-    ? "Y LA EVALUACIÓN DEL ENTORNO ORGANIZACIONAL"
+    ? "y la evaluación del entorno organizacional"
     : "";
   const guideDescription = input.riskGuide === "nom035_guia3"
-    ? "PARA CENTROS DE TRABAJO CON MÁS DE 50 TRABAJADORES"
+    ? "para centros de trabajo con más de 50 trabajadores"
     : input.riskGuide === "nom035_guia2"
-      ? "PARA CENTROS DE TRABAJO DE 16 A 50 TRABAJADORES"
+      ? "para centros de trabajo de 16 a 50 trabajadores"
       : "no asignada para este centro de trabajo";
   const riskMethodText = guideLabel
-    ? `Para determinar los niveles de riesgo psicosocial ${guideScope} del centro de trabajo ${companyUpper}, se aplicó la metodología de cuestionarios estandarizados contemplada en la ${guideLabel.toLocaleUpperCase("es-MX")} de la NOM-035-STPS (${guideDescription}). Este análisis permite una segmentación precisa por categorías y dominios, facilitando la identificación de focos rojos que requieren intervención inmediata por parte de la comisión de seguridad e higiene o el departamento de capital humano.`
+    ? `Para determinar los niveles de riesgo psicosocial ${guideScope} del centro de trabajo ${companyLabel}, se aplicó la metodología de cuestionarios estandarizados contemplada en la ${guideLabel} de la NOM-035-STPS (${guideDescription}). Este análisis permite una segmentación precisa por categorías y dominios, facilitando la identificación de focos rojos que requieren intervención inmediata por parte de la comisión de seguridad e higiene o el departamento de capital humano.`
     : `Por el tamaño registrado del centro de trabajo no se asignó una guía para la determinación de niveles de riesgo psicosocial mediante las Guías II o III. En este periodo se considera la información disponible de la Guía de Referencia I.`;
   methodParagraph(riskMethodText, { justify: true });
 
-  methodHeading("Cálculo de la muestra obtenida según la NOM-035-STPS-2018");
+  methodHeading("Cálculo de la muestra obtenida según la NOM-035-STPS");
   // Mismo total de encuestados que Guía I (población del centro en la evaluación).
   const populationN = guide1Surveyed;
   if (input.riskGuide === "nom035_guia3") {
-    methodParagraph("Fórmula aplicada (numeral 7.1): n = 0.9604 x N / [0.0025 x (N - 1) + 0.9604]");
-    methodParagraph(`Total de trabajadores del centro de trabajo (N): ${populationN}`);
+    methodParagraph("• Fórmula aplicada (numeral 7.1): n = 0.9604 x N / [0.0025 x (N - 1) + 0.9604]");
+    methodParagraph(`• Total de trabajadores del centro de trabajo (N): ${populationN}`);
     const sampleDescription = input.guide3SamplingMode === "sample" ? " (muestra representativa seleccionada)" : " (censo)";
-    methodParagraph(`Tamaño de muestra calculado (n): ${input.riskSampleSize}${sampleDescription}`);
-    methodParagraph(`Total de evaluaciones completadas en este reporte: ${input.riskEvaluationsCompleted}`);
+    methodParagraph(`• Tamaño de muestra calculado (n): ${input.riskSampleSize}${sampleDescription}`);
+    methodParagraph(`• Total de evaluaciones completadas en este reporte: ${input.riskEvaluationsCompleted}`);
   } else if (input.riskGuide === "nom035_guia2") {
-    methodParagraph(`Población evaluada mediante Guía II: ${populationN} encuestados. Total de evaluaciones completadas: ${input.riskEvaluationsCompleted}. La Guía II se aplica en modalidad censal para centros de trabajo de 16 a 50 trabajadores.`, { justify: true });
+    methodParagraph(`• Población evaluada mediante Guía II: ${populationN} encuestados. Total de evaluaciones completadas: ${input.riskEvaluationsCompleted}. La Guía II se aplica en modalidad censal para centros de trabajo de 16 a 50 trabajadores.`, { justify: true });
   } else {
-    methodParagraph(`Total de trabajadores del centro de trabajo (N): ${populationN}. Evaluaciones completadas de Guía II o III: 0.`);
+    methodParagraph(`• Total de trabajadores del centro de trabajo (N): ${populationN}. Evaluaciones completadas de Guía II o III: 0.`);
   }
 
   if (input.riskGuide) {
@@ -531,8 +573,25 @@ export async function renderGeneralReportPreview(input: {
     const headerY = methodY;
     methodPage.drawRectangle({ x: tableX, y: headerY - headerHeight, width: labelWidth, height: headerHeight, color: methodInk });
     methodPage.drawRectangle({ x: tableX + labelWidth, y: headerY - headerHeight, width: tableWidth - labelWidth, height: headerHeight, color: methodInk });
-    methodPage.drawText("NIVEL", { x: tableX + 12, y: headerY - 18, size: 11, font: bold, color: white });
-    methodPage.drawText("CRITERIO DE ACCIÓN", { x: actionX, y: headerY - 18, size: 11, font: bold, color: white });
+    {
+      const nivelHeader = "NIVEL";
+      const accionHeader = "CRITERIO DE ACCIÓN";
+      const headerSize = 11;
+      methodPage.drawText(nivelHeader, {
+        x: tableX + (labelWidth - bold.widthOfTextAtSize(nivelHeader, headerSize)) / 2,
+        y: headerY - 18,
+        size: headerSize,
+        font: bold,
+        color: white,
+      });
+      methodPage.drawText(accionHeader, {
+        x: tableX + labelWidth + ((tableWidth - labelWidth) - bold.widthOfTextAtSize(accionHeader, headerSize)) / 2,
+        y: headerY - 18,
+        size: headerSize,
+        font: bold,
+        color: white,
+      });
+    }
     methodY -= headerHeight;
     levels.forEach((level, index) => {
       const actionLines = wrapMethod(RISK_LEVEL_ACTION[level], regular, actionSize, actionWidth - 10);
@@ -544,11 +603,11 @@ export async function renderGeneralReportPreview(input: {
         x: tableX + labelWidth, y: rowBottom, width: tableWidth - labelWidth, height: rowHeight,
         color: zebra, borderColor: rgb(0.82, 0.83, 0.85), borderWidth: 0.5,
       });
-      const levelLabel = REPORT_RISK_LABEL[level].toLocaleUpperCase("es-MX");
+      const levelLabel = REPORT_RISK_LABEL[level];
       methodPage.drawText(levelLabel, {
         x: tableX + (labelWidth - bold.widthOfTextAtSize(levelLabel, levelSize)) / 2,
         y: rowBottom + (rowHeight - levelSize) / 2,
-        size: levelSize, font: bold, color: level === "medio" ? methodInk : white,
+        size: levelSize, font: bold, color: white,
       });
       const textBlockHeight = actionLines.length * actionLineGap;
       const actionTextWidth = actionWidth - 10;
@@ -607,7 +666,8 @@ export async function renderGeneralReportPreview(input: {
     const size = options.size ?? BODY_SIZE;
     const maxWidth = options.width ?? resultsWidth;
     const x = options.x ?? resultsMargin;
-    const lineGap = options.lineGap ?? BODY_GAP;
+    // Interlineado 1.5 (mismo criterio del inciso B / página de método).
+    const lineGap = options.lineGap ?? size * 1.5;
     const color = options.color ?? resultsInk;
     const lines = wrapResults(text, font, size, maxWidth);
     lines.forEach((line, index) => {
@@ -635,34 +695,34 @@ export async function renderGeneralReportPreview(input: {
   resultsY -= 17;
 
   const resultData = input.executiveResults;
-  const guideName = input.riskGuide === "nom035_guia3" ? "GUÍA DE REFERENCIA III" : input.riskGuide === "nom035_guia2" ? "GUÍA DE REFERENCIA II" : null;
+  const guideName = input.riskGuide === "nom035_guia3" ? "Guía de Referencia III" : input.riskGuide === "nom035_guia2" ? "Guía de Referencia II" : null;
   const percent = (count: number, total: number) => total > 0 ? `${((count / total) * 100).toFixed(1)}%` : "0.0%";
   const affectedCount = resultData.levels.medio + resultData.levels.alto + resultData.levels.muy_alto;
   const globalLevelLabel = resultData.globalLevel
-    ? REPORT_RISK_LABEL[resultData.globalLevel].toLocaleUpperCase("es-MX")
-    : "SIN RESULTADO";
-  const averageScoreLabel = resultData.averageScore?.toFixed(1) ?? "SIN RESULTADO";
+    ? REPORT_RISK_LABEL[resultData.globalLevel]
+    : "Sin resultado";
+  const averageScoreLabel = resultData.averageScore?.toFixed(1) ?? "Sin resultado";
   const levelShare = (level: RiskLevel) =>
     `${percent(resultData.levels[level], resultData.evaluations)}/${resultData.levels[level]} personas`;
   // Solo se listan MEDIO / ALTO / MUY ALTO cuando hay personas en ese nivel.
   const affectedLevelParts = (["medio", "alto", "muy_alto"] as const)
     .filter(level => resultData.levels[level] > 0)
-    .map(level => `${REPORT_RISK_LABEL[level].toLocaleUpperCase("es-MX")} (${levelShare(level)})`);
+    .map(level => `${REPORT_RISK_LABEL[level]} (${levelShare(level)})`);
   const affectedLevelsText = affectedLevelParts.length === 0
     ? "sin casos en niveles MEDIO, ALTO o MUY ALTO"
     : affectedLevelParts.length === 1
       ? `en riesgo ${affectedLevelParts[0]}`
-      : `en riesgo ${affectedLevelParts.slice(0, -1).join(", ")} Y ${affectedLevelParts[affectedLevelParts.length - 1]}`;
+      : `en riesgo ${affectedLevelParts.slice(0, -1).join(", ")} y ${affectedLevelParts[affectedLevelParts.length - 1]}`;
   resultParagraph(
-    `De acuerdo con los datos recopilados bajo los lineamientos de la norma NOM-035-STPS (${guideName ?? "GUÍA DE REFERENCIA NO ASIGNADA"}), se ha identificado que el centro de trabajo presenta un NIVEL DE RIESGO GLOBAL ${globalLevelLabel}. Se determinó que el ${percent(affectedCount, resultData.evaluations)}/${affectedCount} personas de la plantilla evaluada presenta afectación clasificada ${affectedLevelsText}. Asimismo, se detectó que el ${percent(resultData.clinicalCount, resultData.guide1Evaluated)}/${resultData.clinicalCount} personas de los colaboradores requiere atención por Eventos Traumáticos Severos (Guía I) y el ${percent(resultData.violenceCount, resultData.evaluations)}/${resultData.violenceCount} personas reporta casos relacionados con Violencia Laboral. Conforme a las disposiciones de la norma, obliga a la organización a implementar medidas preventivas y acciones de control diseñadas para mitigar los factores de riesgo detectados y promover un entorno organizacional favorable mediante un Programa de Intervención.`,
+    `De acuerdo con los datos recopilados bajo los lineamientos de la norma NOM-035-STPS (${guideName ?? "Guía de Referencia no asignada"}), se ha identificado que el centro de trabajo presenta un nivel de riesgo global ${globalLevelLabel}. Se determinó que el ${percent(affectedCount, resultData.evaluations)}/${affectedCount} personas de la plantilla evaluada presenta afectación clasificada ${affectedLevelsText}. Asimismo, se detectó que el ${percent(resultData.clinicalCount, resultData.guide1Evaluated)}/${resultData.clinicalCount} personas de los colaboradores requiere atención por Eventos Traumáticos Severos (Guía I) y el ${percent(resultData.violenceCount, resultData.evaluations)}/${resultData.violenceCount} personas reporta casos relacionados con Violencia Laboral. Conforme a las disposiciones de la norma, obliga a la organización a implementar medidas preventivas y acciones de control diseñadas para mitigar los factores de riesgo detectados y promover un entorno organizacional favorable mediante un Programa de Intervención.`,
     { justify: true },
   );
   resultsY -= 10;
-  // Etiqueta en negrita; el resultado/valor en peso regular y justificado.
+  // Etiquetas (terminan en ":") en negritas; valores dinámicos en regular sin resaltar.
   const bullet = (label: string, value: string, size = BODY_SIZE) => {
     const textX = resultsMargin + 16;
     const maxWidth = resultsWidth - 16;
-    const lineGap = BODY_GAP;
+    const lineGap = size * 1.5;
     const labelText = label.endsWith(" ") ? label : `${label} `;
     const labelWidth = bold.widthOfTextAtSize(labelText, size);
     ensureResultsSpace(lineGap * 2);
@@ -697,7 +757,7 @@ export async function renderGeneralReportPreview(input: {
     lines.forEach((line, index) => {
       ensureResultsSpace(lineGap);
       if (index === 0) {
-        resultsPage.drawText(labelText, { x: textX, y: resultsY, size, font: bold, color: resultsInk });
+        resultsPage.drawText(labelText, { x: textX, y: resultsY, size, font: bold, color: dynamicBlack });
         drawJustified(line, textX + labelWidth, firstLineWidth, index === lines.length - 1);
       } else {
         drawJustified(line, textX, maxWidth, index === lines.length - 1);
@@ -706,12 +766,12 @@ export async function renderGeneralReportPreview(input: {
     });
     resultsY -= 10;
   };
-  const appliedGuideLabel = guideName ?? "GUÍA DE REFERENCIA NO ASIGNADA";
+  const appliedGuideLabel = guideName ?? "Guía de Referencia no asignada";
   bullet(`Nivel de Riesgo (${appliedGuideLabel}):`, globalLevelLabel);
   bullet("Puntaje Promedio:", averageScoreLabel);
   bullet(
     "Necesidad de acción:",
-    (resultData.globalLevel ? RISK_LEVEL_ACTION[resultData.globalLevel] : "Sin resultado disponible").toLocaleUpperCase("es-MX"),
+    resultData.globalLevel ? RISK_LEVEL_ACTION[resultData.globalLevel] : "Sin resultado disponible",
   );
   bullet(
     "Presencia de Violencia Laboral:",
@@ -728,35 +788,77 @@ export async function renderGeneralReportPreview(input: {
 
   // Resumen de resultados globales en hoja propia.
   nextResultsPage();
-  resultsPage.drawText("RESUMEN DE RESULTADOS GLOBALES", {
-    x: resultsMargin, y: resultsY, size: 12, font: bold, color: blue,
-  });
+  {
+    const summaryTitle = "RESUMEN DE RESULTADOS GLOBALES";
+    const summaryTitleSize = 12;
+    resultsPage.drawText(summaryTitle, {
+      x: resultsMargin + (resultsWidth - bold.widthOfTextAtSize(summaryTitle, summaryTitleSize)) / 2,
+      y: resultsY,
+      size: summaryTitleSize,
+      font: bold,
+      color: blue,
+    });
+  }
   resultsY -= 18;
   const riskLevels: RiskLevel[] = ["nulo", "bajo", "medio", "alto", "muy_alto"];
-  const tableHeaderHeight = 17;
-  const tableRowHeight = 20;
+  // Tipografía más grande; padding interno moderado en celdas; aire entre títulos/tablas aparte.
+  const tableTextSize = 9.5;
+  const tableCellPad = 6;
+  const tableHeaderHeight = tableTextSize + tableCellPad;
+  const tableRowHeight = tableTextSize + tableCellPad;
   ensureResultsSpace(tableHeaderHeight + tableRowHeight * riskLevels.length);
   resultsPage.drawRectangle({ x: resultsMargin, y: resultsY - tableHeaderHeight, width: resultsWidth, height: tableHeaderHeight, color: resultsInk });
   const tableCols = [resultsMargin, resultsMargin + 191, resultsMargin + 326];
-  resultsPage.drawText("NIVEL DE RIESGO", { x: tableCols[0] + 7, y: resultsY - 12, size: 7, font: bold, color: white });
-  resultsPage.drawText("EVALUACIONES", { x: tableCols[1] + 7, y: resultsY - 12, size: 7, font: bold, color: white });
-  resultsPage.drawText("PORCENTAJE", { x: tableCols[2] + 7, y: resultsY - 12, size: 7, font: bold, color: white });
+  {
+    const headerSize = tableTextSize;
+    const colWidths = [191, tableCols[2] - tableCols[1], resultsMargin + resultsWidth - tableCols[2]];
+    const headers = ["NIVEL DE RIESGO", "EVALUACIONES", "PORCENTAJE"] as const;
+    headers.forEach((label, index) => {
+      const colX = tableCols[index];
+      const colW = colWidths[index];
+      resultsPage.drawText(label, {
+        x: colX + (colW - bold.widthOfTextAtSize(label, headerSize)) / 2,
+        y: resultsY - tableHeaderHeight + (tableHeaderHeight - headerSize) / 2,
+        size: headerSize,
+        font: bold,
+        color: white,
+      });
+    });
+  }
   resultsY -= tableHeaderHeight;
+  const summaryColWidths = [191, tableCols[2] - tableCols[1], resultsMargin + resultsWidth - tableCols[2]];
   riskLevels.forEach((level, index) => {
     ensureResultsSpace(tableRowHeight);
     const rowY = resultsY - tableRowHeight;
     resultsPage.drawRectangle({ x: resultsMargin, y: rowY, width: resultsWidth, height: tableRowHeight, color: index % 2 ? rgb(0.97, 0.97, 0.98) : white, borderColor: rgb(0.84, 0.85, 0.88), borderWidth: 0.4 });
-    resultsPage.drawRectangle({ x: resultsMargin, y: rowY, width: 191, height: tableRowHeight, color: RISK[level] });
-    resultsPage.drawText(REPORT_RISK_LABEL[level].toLocaleUpperCase("es-MX"), { x: resultsMargin + 7, y: rowY + 7, size: 7.5, font: bold, color: level === "medio" ? resultsInk : white });
-    resultsPage.drawText(String(resultData.levels[level]), { x: tableCols[1] + 7, y: rowY + 7, size: 8, font: regular, color: resultsInk });
-    resultsPage.drawText(percent(resultData.levels[level], resultData.evaluations), { x: tableCols[2] + 7, y: rowY + 7, size: 8, font: regular, color: resultsInk });
+    resultsPage.drawRectangle({ x: resultsMargin, y: rowY, width: summaryColWidths[0], height: tableRowHeight, color: RISK[level] });
+    const levelLabel = REPORT_RISK_LABEL[level];
+    resultsPage.drawText(levelLabel, {
+      x: tableCols[0] + (summaryColWidths[0] - bold.widthOfTextAtSize(levelLabel, tableTextSize)) / 2,
+      y: rowY + (tableRowHeight - tableTextSize) / 2,
+      size: tableTextSize,
+      font: bold,
+      color: white,
+    });
+    const evaluationsText = String(resultData.levels[level]);
+    resultsPage.drawText(evaluationsText, {
+      x: tableCols[1] + (summaryColWidths[1] - regular.widthOfTextAtSize(evaluationsText, tableTextSize)) / 2,
+      y: rowY + (tableRowHeight - tableTextSize) / 2,
+      size: tableTextSize,
+      font: regular,
+      color: resultsInk,
+    });
+    const percentText = percent(resultData.levels[level], resultData.evaluations);
+    resultsPage.drawText(percentText, {
+      x: tableCols[2] + (summaryColWidths[2] - regular.widthOfTextAtSize(percentText, tableTextSize)) / 2,
+      y: rowY + (tableRowHeight - tableTextSize) / 2,
+      size: tableTextSize,
+      font: regular,
+      color: resultsInk,
+    });
     resultsY = rowY;
   });
-  resultsY -= 22;
-  resultParagraph(
-    `Interpretación: Esta tabla resume el nivel de riesgo global basándose en el análisis de ${resultData.evaluations} encuestas contestadas. La "Batería de Riesgo" consolida la problemática general: el ${percent(resultData.levels.muy_alto, resultData.evaluations)} presenta riesgo MUY ALTO, el ${percent(resultData.levels.alto, resultData.evaluations)} riesgo ALTO, el ${percent(resultData.levels.medio, resultData.evaluations)} riesgo MEDIO, el ${percent(resultData.levels.bajo, resultData.evaluations)} riesgo BAJO y el ${percent(resultData.levels.nulo, resultData.evaluations)} NULO.`,
-    { justify: true },
-  );
+  resultsY -= 20;
 
   // Distribuciones por categoría y dominio: continúan en la misma hoja del resumen global.
   let distributionPage = resultsPage;
@@ -773,47 +875,88 @@ export async function renderGeneralReportPreview(input: {
     if (distributionY - height < PAGE_BOTTOM) nextDistributionPage();
   };
   const distributionHeading = (text: string) => {
-    ensureDistributionSpace(12 + 17 + BODY_GAP * 3);
-    distributionY -= 10;
-    distributionPage.drawText(text, { x: distributionMargin, y: distributionY, size: 12, font: bold, color: blue });
-    distributionY -= 14;
+    ensureDistributionSpace(12 + 18 + BODY_GAP * 2);
+    distributionY -= 12;
+    const headingSize = 12;
+    distributionPage.drawText(text, {
+      x: distributionMargin + (distributionWidth - bold.widthOfTextAtSize(text, headingSize)) / 2,
+      y: distributionY,
+      size: headingSize,
+      font: bold,
+      color: blue,
+    });
+    distributionY -= 16;
   };
   const distributionData = input.riskDistributions;
   distributionHeading("DISTRIBUCIÓN DE RIESGOS POR CATEGORÍA");
 
   const drawDistributionTable = (title: string, rows: { name: string; levels: Record<RiskLevel, number> }[]) => {
     const levels: RiskLevel[] = ["nulo", "bajo", "medio", "alto", "muy_alto"];
-    const nameWidth = 153;
+    // Mismo tamaño tipográfico; padding interno moderado.
+    const nameWidth = 148;
     const levelWidth = (distributionWidth - nameWidth) / levels.length;
-    const headerHeight = 19;
-    ensureDistributionSpace(headerHeight + 20);
+    const headerHeight = tableTextSize + tableCellPad;
+    const nameSize = tableTextSize;
+    const cellSize = tableTextSize;
+    const nameLineGap = nameSize + 1;
+    ensureDistributionSpace(headerHeight + 16);
     distributionPage.drawRectangle({ x: distributionMargin, y: distributionY - headerHeight, width: nameWidth, height: headerHeight, color: distributionInk });
-    distributionPage.drawText(title, { x: distributionMargin + 5, y: distributionY - 13, size: 6.6, font: bold, color: white });
+    {
+      const titleSize = tableTextSize;
+      distributionPage.drawText(title, {
+        x: distributionMargin + (nameWidth - bold.widthOfTextAtSize(title, titleSize)) / 2,
+        y: distributionY - headerHeight + (headerHeight - titleSize) / 2,
+        size: titleSize,
+        font: bold,
+        color: white,
+      });
+    }
     levels.forEach((level, index) => {
       const x = distributionMargin + nameWidth + index * levelWidth;
       distributionPage.drawRectangle({ x, y: distributionY - headerHeight, width: levelWidth, height: headerHeight, color: RISK[level] });
-      const headerLabel = REPORT_RISK_LABEL[level].toLocaleUpperCase("es-MX");
-      const headerSize = headerLabel.length > 8 ? 5.7 : 6.4;
+      const headerLabel = REPORT_RISK_LABEL[level];
+      const headerSize = headerLabel.length > 8 ? tableTextSize - 1 : tableTextSize;
       const labelWidth = bold.widthOfTextAtSize(headerLabel, headerSize);
-      distributionPage.drawText(headerLabel, { x: x + (levelWidth - labelWidth) / 2, y: distributionY - 12, size: headerSize, font: bold, color: level === "medio" ? distributionInk : white });
+      distributionPage.drawText(headerLabel, {
+        x: x + (levelWidth - labelWidth) / 2,
+        y: distributionY - headerHeight + (headerHeight - headerSize) / 2,
+        size: headerSize,
+        font: bold,
+        color: white,
+      });
     });
     distributionY -= headerHeight;
     rows.forEach((row, rowIndex) => {
-      const nameLines = wrapResults(row.name.toLocaleUpperCase("es-MX"), bold, 6.2, nameWidth - 10);
-      const rowHeight = Math.max(15, nameLines.length * 7.2 + 5);
+      const nameLines = wrapResults(normalizeDynamicText(row.name), regular, nameSize, nameWidth - 6).slice(0, 2);
+      const rowHeight = Math.max(tableTextSize + tableCellPad, nameLines.length * nameLineGap + tableCellPad);
       ensureDistributionSpace(rowHeight);
       const rowBottom = distributionY - rowHeight;
       distributionPage.drawRectangle({ x: distributionMargin, y: rowBottom, width: nameWidth, height: rowHeight, color: rowIndex % 2 ? rgb(0.97, 0.97, 0.98) : white, borderColor: rgb(0.84, 0.85, 0.88), borderWidth: 0.35 });
-      nameLines.forEach((line, lineIndex) => distributionPage.drawText(line, { x: distributionMargin + 5, y: distributionY - 9 - lineIndex * 7.2, size: 6.2, font: bold, color: distributionInk }));
+      const nameBlockHeight = nameLines.length * nameLineGap;
+      const nameStartY = rowBottom + (rowHeight + nameBlockHeight) / 2 - nameLineGap;
+      nameLines.forEach((line, lineIndex) => distributionPage.drawText(line, {
+        x: distributionMargin + 5,
+        y: nameStartY - lineIndex * nameLineGap,
+        size: nameSize,
+        font: regular,
+        color: distributionInk,
+      }));
       levels.forEach((level, index) => {
         const x = distributionMargin + nameWidth + index * levelWidth;
         const cellWidth = levelWidth;
         const cellColor = rowIndex % 2 ? rgb(0.97, 0.97, 0.98) : white;
         distributionPage.drawRectangle({ x, y: rowBottom, width: cellWidth, height: rowHeight, color: cellColor, borderColor: rgb(0.84, 0.85, 0.88), borderWidth: 0.35 });
         const cellText = `${row.levels[level]} (${percent(row.levels[level], resultData.evaluations)})`;
-        const cellSize = 5.8;
-        const cellTextWidth = regular.widthOfTextAtSize(cellText, cellSize);
-        distributionPage.drawText(cellText, { x: x + (cellWidth - cellTextWidth) / 2, y: rowBottom + (rowHeight - cellSize) / 2 + 1, size: cellSize, font: regular, color: distributionInk });
+        let drawSize = cellSize;
+        if (regular.widthOfTextAtSize(cellText, drawSize) > cellWidth - 2) drawSize = Math.max(7.5, cellSize - 1.2);
+        const cellTextWidth = regular.widthOfTextAtSize(cellText, drawSize);
+        distributionPage.drawText(cellText, {
+          x: x + (cellWidth - cellTextWidth) / 2,
+          y: rowBottom + (rowHeight - drawSize) / 2,
+          size: drawSize,
+          font: regular,
+          color: distributionInk,
+        });
       });
       distributionY = rowBottom;
     });
@@ -821,7 +964,7 @@ export async function renderGeneralReportPreview(input: {
   };
   drawDistributionTable("CATEGORÍA", distributionData.categories);
 
-  distributionY -= 20;
+  distributionY -= 18;
   distributionHeading("DISTRIBUCIÓN DE RIESGOS POR DOMINIO");
   drawDistributionTable("DOMINIO", distributionData.domains);
 
@@ -829,9 +972,17 @@ export async function renderGeneralReportPreview(input: {
   const hierarchyPage = doc.addPage([612, 792]);
   const hierarchyMargin = 56.7;
   const hierarchyWidth = 612 - hierarchyMargin * 2;
-  hierarchyPage.drawText("ANÁLISIS JERÁRQUICO DE RIESGOS", {
-    x: hierarchyMargin, y: 742, size: 12, font: bold, color: blue,
-  });
+  {
+    const hierarchyTitle = "ANÁLISIS JERÁRQUICO DE RIESGOS";
+    const hierarchyTitleSize = 12;
+    hierarchyPage.drawText(hierarchyTitle, {
+      x: hierarchyMargin + (hierarchyWidth - bold.widthOfTextAtSize(hierarchyTitle, hierarchyTitleSize)) / 2,
+      y: PAGE_TOP,
+      size: hierarchyTitleSize,
+      font: bold,
+      color: blue,
+    });
+  }
   const hierarchyRows = input.riskHierarchy;
   const hierarchyHeaderY = 716;
   const hierarchyColumnWidths = [292, 100, 48, hierarchyWidth - 440];
@@ -862,7 +1013,7 @@ export async function renderGeneralReportPreview(input: {
   let hierarchyY = hierarchyHeaderY - hierarchyHeaderHeight;
   const hierarchyKindLabels = { category: "CATEGORÍA", domain: "DOMINIO", dimension: "DIMENSIÓN" };
   hierarchyRows.forEach((row, index) => {
-    const name = row.name.toLocaleUpperCase("es-MX");
+    const name = normalizeDynamicText(row.name);
     const kind = hierarchyKindLabels[row.kind];
     const label = `${kind}: ${name}`;
     const rowHeight = row.kind === "category" ? 17 : row.kind === "domain" ? 15 : 14;
@@ -870,7 +1021,7 @@ export async function renderGeneralReportPreview(input: {
     const background = row.kind === "category" ? distributionInk : index % 2 ? rgb(0.98, 0.98, 0.99) : white;
     hierarchyPage.drawRectangle({ x: hierarchyMargin, y: rowBottom, width: hierarchyWidth, height: rowHeight, color: background, borderColor: rgb(0.84, 0.85, 0.88), borderWidth: 0.35 });
     const indent = row.kind === "category" ? 5 : row.kind === "domain" ? 11 : 19;
-    const labelFont = row.kind === "dimension" ? regular : bold;
+    const labelFont = regular;
     const labelSize = 6.5;
     hierarchyPage.drawText(label, {
       x: hierarchyColumns[0] + indent, y: rowBottom + (rowHeight - labelSize) / 2 + 1,
@@ -888,7 +1039,7 @@ export async function renderGeneralReportPreview(input: {
       x: hierarchyColumns[2] + (hierarchyColumnWidths[2] - scoreWidth) / 2,
       y: rowBottom + (rowHeight - 6.5) / 2 + 1, size: 6.5, font: regular, color: row.kind === "category" ? white : distributionInk,
     });
-    const riskLabel = row.level ? REPORT_RISK_LABEL[row.level].toLocaleUpperCase("es-MX") : "SIN RESULTADO";
+    const riskLabel = row.level ? REPORT_RISK_LABEL[row.level] : "Sin resultado";
     hierarchyPage.drawRectangle({
       x: hierarchyColumns[3], y: rowBottom, width: hierarchyColumnWidths[3], height: rowHeight,
       color: row.level ? RISK[row.level] : rgb(0.88, 0.88, 0.89),
@@ -897,7 +1048,7 @@ export async function renderGeneralReportPreview(input: {
     hierarchyPage.drawText(riskLabel, {
       x: hierarchyColumns[3] + (hierarchyColumnWidths[3] - riskLabelWidth) / 2,
       y: rowBottom + (rowHeight - 6.2) / 2 + 1,
-      size: 6.2, font: bold, color: row.level === "medio" || !row.level ? distributionInk : white,
+      size: 6.2, font: bold, color: white,
     });
     hierarchyY = rowBottom;
   });
@@ -935,13 +1086,21 @@ export async function renderGeneralReportPreview(input: {
     }
     demographicY -= options.after ?? 4;
   };
-  demographicPage.drawText("TABLERO DEMOGRÁFICO - GUÍA V DE LA NOM-035-STPS", {
-    x: demographicMargin, y: demographicY, size: 12, font: bold, color: blue,
-  });
+  {
+    const demographicTitle = "TABLERO DEMOGRÁFICO - GUÍA V DE LA NOM-035-STPS";
+    const demographicTitleSize = 12;
+    demographicPage.drawText(demographicTitle, {
+      x: demographicMargin + (demographicWidth - bold.widthOfTextAtSize(demographicTitle, demographicTitleSize)) / 2,
+      y: demographicY,
+      size: demographicTitleSize,
+      font: bold,
+      color: blue,
+    });
+  }
   demographicY -= 30;
   demographicParagraph(
     "Interpretación General Sociodemográfica: El análisis demográfico cruza los niveles de riesgo con las características de la población para identificar si el riesgo es generalizado o se concentra en grupos específicos y diseñar planes diferenciados.",
-    { justify: true, after: 14 },
+    { justify: true, after: 14, gap: BODY_SIZE * 1.5 },
   );
 
   // Gráficas de Guía V: barras apiladas de riesgo por variable demográfica (como el dashboard).
@@ -1000,16 +1159,32 @@ export async function renderGeneralReportPreview(input: {
   const totalColX = levelColX - totalColWidth;
   const barMaxWidth = totalColX - demographicMargin - 10;
   ensureDemographicSpace(28);
-  let legendX = demographicMargin;
-  for (const level of demographicRiskLevels) {
-    const label = REPORT_RISK_LABEL[level].toLocaleUpperCase("es-MX");
-    demographicPage.drawRectangle({
-      x: legendX, y: demographicY - 2, width: 10, height: 10, color: RISK[level],
+  {
+    const legendSize = 8;
+    const swatch = 10;
+    const gapAfterSwatch = 4;
+    const itemGap = 22;
+    const legendItems = demographicRiskLevels.map(level => {
+      const label = REPORT_RISK_LABEL[level];
+      const labelWidth = regular.widthOfTextAtSize(label, legendSize);
+      return { level, label, width: swatch + gapAfterSwatch + labelWidth };
     });
-    demographicPage.drawText(label, {
-      x: legendX + 14, y: demographicY, size: 8, font: regular, color: distributionInk,
-    });
-    legendX += bold.widthOfTextAtSize(label, 8) + 36;
+    const legendWidth = legendItems.reduce((sum, item, index) =>
+      sum + item.width + (index < legendItems.length - 1 ? itemGap : 0), 0);
+    let legendX = demographicMargin + (demographicWidth - legendWidth) / 2;
+    for (const item of legendItems) {
+      demographicPage.drawRectangle({
+        x: legendX, y: demographicY - 2, width: swatch, height: swatch, color: RISK[item.level],
+      });
+      demographicPage.drawText(item.label, {
+        x: legendX + swatch + gapAfterSwatch,
+        y: demographicY,
+        size: legendSize,
+        font: regular,
+        color: distributionInk,
+      });
+      legendX += item.width + itemGap;
+    }
   }
   demographicY -= 36;
 
@@ -1020,9 +1195,17 @@ export async function renderGeneralReportPreview(input: {
   demographicFields.forEach((field, fieldIndex) => {
     const fieldTotal = field.groups.reduce((sum, group) => sum + group.evaluations, 0) || input.demographicEvaluations;
     ensureDemographicSpace(36 + field.groups.length * 36);
-    demographicPage.drawText(field.name.toLocaleUpperCase("es-MX"), {
-      x: demographicMargin, y: demographicY, size: 11, font: bold, color: blue,
-    });
+    {
+      const chartTitle = normalizeDynamicText(field.name);
+      const chartTitleSize = 11;
+      demographicPage.drawText(chartTitle, {
+        x: demographicMargin + (demographicWidth - bold.widthOfTextAtSize(chartTitle, chartTitleSize)) / 2,
+        y: demographicY,
+        size: chartTitleSize,
+        font: bold,
+        color: distributionInk,
+      });
+    }
     demographicY -= 18;
     demographicPage.drawText("Grupo", {
       x: demographicMargin, y: demographicY, size: 7.5, font: bold, color: muted,
@@ -1060,36 +1243,36 @@ export async function renderGeneralReportPreview(input: {
       );
       const share = fieldTotal > 0 ? (group.evaluations / fieldTotal) * 100 : 0;
       ensureDemographicSpace(68);
-      const groupLabel = group.name.toLocaleUpperCase("es-MX");
+      const groupLabel = normalizeDynamicText(group.name);
       const truncated = wrapResults(groupLabel, regular, 8.5, barMaxWidth - 8)[0] ?? groupLabel;
       demographicPage.drawText(truncated, {
         x: demographicMargin, y: demographicY, size: 8.5, font: regular, color: distributionInk,
       });
       const totalText = String(group.evaluations);
       const levelText = group.globalLevel
-        ? REPORT_RISK_LABEL[group.globalLevel].toLocaleUpperCase("es-MX")
+        ? REPORT_RISK_LABEL[group.globalLevel]
         : "—";
       const percentText = `${share.toFixed(1)}%`;
       demographicPage.drawText(totalText, {
-        x: totalColX + totalColWidth - bold.widthOfTextAtSize(totalText, 8.5),
+        x: totalColX + totalColWidth - regular.widthOfTextAtSize(totalText, 8.5),
         y: demographicY,
         size: 8.5,
-        font: bold,
+        font: regular,
         color: distributionInk,
       });
       demographicPage.drawText(levelText, {
-        x: levelColX + levelColWidth - bold.widthOfTextAtSize(levelText, 7.5),
+        x: levelColX + levelColWidth - regular.widthOfTextAtSize(levelText, 7.5),
         y: demographicY,
         size: 7.5,
-        font: bold,
+        font: regular,
         color: group.globalLevel ? RISK[group.globalLevel] : distributionInk,
       });
       demographicPage.drawText(percentText, {
-        x: demographicRight - bold.widthOfTextAtSize(percentText, 8.5),
+        x: demographicRight - regular.widthOfTextAtSize(percentText, 8.5),
         y: demographicY,
         size: 8.5,
-        font: bold,
-        color: blue,
+        font: regular,
+        color: distributionInk,
       });
       demographicY -= 18;
 
@@ -1123,13 +1306,13 @@ export async function renderGeneralReportPreview(input: {
       for (const segment of barSegments) {
         const peopleText = `${segment.count}`;
         const pctText = `${segment.pct.toFixed(1)}%`;
-        const peopleWidth = bold.widthOfTextAtSize(peopleText, segmentLabelSize);
+        const peopleWidth = regular.widthOfTextAtSize(peopleText, segmentLabelSize);
         const pctWidth = regular.widthOfTextAtSize(pctText, segmentLabelSize);
         demographicPage.drawText(peopleText, {
           x: segment.x + Math.max(0, (segment.width - peopleWidth) / 2),
           y: demographicY,
           size: segmentLabelSize,
-          font: bold,
+          font: regular,
           color: distributionInk,
         });
         demographicPage.drawText(pctText, {
@@ -1170,7 +1353,8 @@ export async function renderGeneralReportPreview(input: {
   };
   const conclusionParagraph = (text: string, options: { size?: number; gap?: number; font?: PDFFont; bold?: boolean; italic?: boolean; after?: number } = {}) => {
     const size = options.size ?? BODY_SIZE;
-    const gap = options.gap ?? BODY_GAP;
+    // Interlineado 1.5 (mismo criterio de B / método / resultados).
+    const gap = options.gap ?? size * 1.5;
     const font = options.bold ? bold : options.italic ? italic : regular;
     const lines = wrapResults(text, font, size, conclusionWidth);
     // Evita dejar el encabezado de sección solo: reserva espacio para las primeras líneas.
@@ -1194,7 +1378,7 @@ export async function renderGeneralReportPreview(input: {
     });
     conclusionY -= options.after ?? 8;
   };
-  conclusionPage.drawText("F) CONCLUSIÓN FINAL DE LA EVALUACIÓN", {
+  conclusionPage.drawText("F) Conclusión final de la evaluación", {
     x: conclusionMargin, y: conclusionY, size: 12, font: bold, color: blue,
   });
   conclusionY -= 27;
@@ -1207,14 +1391,14 @@ export async function renderGeneralReportPreview(input: {
     || input.riskDistributions.domains.some(domain => domain.levels.medio > 0);
   const clinicalOrViolence = results.clinicalCount > 0 || results.violenceCount > 0;
   const globalLevel = results.globalLevel;
-  const globalRiskText = globalLevel ? REPORT_RISK_LABEL[globalLevel].toLocaleUpperCase("es-MX") : "SIN RESULTADO";
-  const guideApplied = input.riskGuide === "nom035_guia3" ? "GUÍA DE REFERENCIA III" : input.riskGuide === "nom035_guia2" ? "GUÍA DE REFERENCIA II" : "GUÍA DE REFERENCIA NO ASIGNADA";
-  const conditionalEnvironment = input.riskGuide === "nom035_guia3" ? " Y LA EVALUACIÓN DEL ENTORNO ORGANIZACIONAL" : "";
+  const globalRiskText = globalLevel ? REPORT_RISK_LABEL[globalLevel] : "Sin resultado";
+  const guideApplied = input.riskGuide === "nom035_guia3" ? "Guía de Referencia III" : input.riskGuide === "nom035_guia2" ? "Guía de Referencia II" : "Guía de Referencia no asignada";
+  const conditionalEnvironment = input.riskGuide === "nom035_guia3" ? " y la evaluación del entorno organizacional" : "";
   const globalDictamen = globalLevel
     ? GLOBAL_DIAGNOSIS_BLOCKS[globalLevel]
     : "No se cuenta con evaluaciones completas para determinar el nivel de riesgo global.";
   conclusionParagraph(
-    `Derivado del proceso de identificación y análisis de los factores de riesgo psicosocial${conditionalEnvironment} realizado en ${input.companyName.trim().toLocaleUpperCase("es-MX")} mediante la aplicación de la ${guideApplied} a ${results.evaluations} colaboradores, se determina que el centro de trabajo presenta un Nivel de Riesgo Global ${globalRiskText} (con una calificación promedio de ${results.averageScore?.toFixed(1) ?? "SIN RESULTADO"} puntos). ${globalDictamen}`,
+    `Derivado del proceso de identificación y análisis de los factores de riesgo psicosocial${conditionalEnvironment} realizado en ${normalizeDynamicText(input.companyName)} mediante la aplicación de la ${guideApplied} a ${results.evaluations} colaboradores, se determina que el centro de trabajo presenta un Nivel de Riesgo Global ${globalRiskText} (con una calificación promedio de ${results.averageScore?.toFixed(1) ?? "Sin resultado"} puntos). ${globalDictamen}`,
     { after: 12 },
   );
 
@@ -1226,19 +1410,19 @@ export async function renderGeneralReportPreview(input: {
   const highestDepartmentRate = departmentLeaders.length
     ? (departmentLeaders[0].levels.alto + departmentLeaders[0].levels.muy_alto) / departmentLeaders[0].evaluations
     : -1;
-  const highestDepartments = highestDepartmentRate < 0 ? "SIN RESULTADO"
-    : highestDepartmentRate === 0 ? "SIN INCIDENCIA EN NIVEL ALTO O MUY ALTO"
+  const highestDepartments = highestDepartmentRate < 0 ? "Sin resultado"
+    : highestDepartmentRate === 0 ? "Sin incidencia en nivel Alto o Muy Alto"
     : departmentLeaders.filter(group => (group.levels.alto + group.levels.muy_alto) / group.evaluations === highestDepartmentRate)
-      .map(group => group.name.toLocaleUpperCase("es-MX")).join(", ");
+      .map(group => normalizeDynamicText(group.name)).join(", ");
   const topCategoryMeta = input.riskDistributions.categoryTop;
-  const topCategory = topCategoryMeta?.name.toLocaleUpperCase("es-MX") ?? "SIN RESULTADO";
+  const topCategory = topCategoryMeta?.name ? normalizeDynamicText(topCategoryMeta.name) : "Sin resultado";
   const topCategoryLevels = input.riskDistributions.categories.find(category => category.name === topCategoryMeta?.name)?.levels;
   const topCategoryCriticalPeople = topCategoryLevels
     ? topCategoryLevels.alto + topCategoryLevels.muy_alto
     : 0;
   const topCategoryCriticalShare = percent(topCategoryCriticalPeople, results.evaluations);
   const topDomain = input.riskDistributions.domainTop;
-  const topDomainName = topDomain?.name.toLocaleUpperCase("es-MX") ?? "SIN RESULTADO";
+  const topDomainName = topDomain?.name ? normalizeDynamicText(topDomain.name) : "Sin resultado";
   const topDomainLevels = input.riskDistributions.domains.find(domain => domain.name === topDomain?.name)?.levels;
   const topDomainCriticalPeople = topDomainLevels
     ? topDomainLevels.alto + topDomainLevels.muy_alto
@@ -1263,17 +1447,17 @@ export async function renderGeneralReportPreview(input: {
   conclusionParagraph(alertBlock, { after: 12 });
 
   const interventionFocus = highRiskPresent || clinicalOrViolence
-    ? "ACCIONES CORRECTIVAS Y CLÍNICAS DE PRIMER, SEGUNDO Y TERCER NIVEL SOBRE LOS GRUPOS Y PERSONAS EN SITUACIÓN DE VULNERABILIDAD"
+    ? "acciones correctivas y clínicas de primer, segundo y tercer nivel sobre los grupos y personas en situación de vulnerabilidad"
     : mediumRiskPresent || medioAltoMuyAlto > 0
-      ? "ACCIONES PREVENTIVAS DE PRIMER Y SEGUNDO NIVEL MEDIANTE CAPACITACIÓN Y SENSIBILIZACIÓN GRUPAL"
-      : "ACCIONES DE PRIMER NIVEL ENFOCADAS EN LA DIFUSIÓN DE POLÍTICAS Y MEJORA CONTINUA";
+      ? "acciones preventivas de primer y segundo nivel mediante capacitación y sensibilización grupal"
+      : "acciones de primer nivel enfocadas en la difusión de políticas y mejora continua";
   const nextEvaluationDate = (() => {
     // Día/mes de la asignación del formulario; año = periodo evaluado + 2.
     if (!input.periodStartAt) return String(input.year + 2);
     const assigned = new Date(input.periodStartAt);
     const next = new Date(assigned);
     next.setFullYear(input.year + 2);
-    return (longDate(next.toISOString()) ?? String(input.year + 2)).toLocaleUpperCase("es-MX");
+    return longDate(next.toISOString()) ?? String(input.year + 2);
   })();
   conclusionParagraph(
     `En cumplimiento con el Capítulo 8 de la NOM-035-STPS, este diagnóstico constituye la línea base técnica para ejecutar el Programa de Intervención correspondiente durante el periodo vigente, priorizando ${interventionFocus} con el fin de salvaguardar la salud mental de los colaboradores, prevenir actos de violencia laboral y consolidar un entorno organizacional favorable antes de la siguiente evaluación reglamentaria el ${nextEvaluationDate}.`,
@@ -1292,7 +1476,8 @@ export async function renderGeneralReportPreview(input: {
   };
   const interventionText = (text: string, options: { size?: number; gap?: number; font?: PDFFont; after?: number; justify?: boolean } = {}) => {
     const size = options.size ?? BODY_SIZE;
-    const gap = options.gap ?? BODY_GAP;
+    // Interlineado 1.5 para párrafos del inciso G.
+    const gap = options.gap ?? size * 1.5;
     const font = options.font ?? regular;
     const lines = wrapResults(text, font, size, interventionWidth);
     lines.forEach((line, index) => {
@@ -1314,9 +1499,9 @@ export async function renderGeneralReportPreview(input: {
   };
   const interventionBlock = (planeTitle: string, caseTitle: string, body: string) => {
     const entries = [
-      { text: planeTitle, size: 12, gap: BODY_GAP, font: bold, after: 4 },
-      { text: caseTitle.endsWith(".") ? caseTitle : `${caseTitle}.`, size: BODY_SIZE, gap: BODY_GAP, font: bold, after: 4 },
-      { text: body, size: BODY_SIZE, gap: BODY_GAP, font: regular, after: 10 },
+      { text: planeTitle, size: 12, gap: 12 * 1.5, font: bold, after: 4 },
+      { text: caseTitle.endsWith(".") ? caseTitle : `${caseTitle}.`, size: BODY_SIZE, gap: BODY_SIZE * 1.5, font: bold, after: 4 },
+      { text: body, size: BODY_SIZE, gap: BODY_SIZE * 1.5, font: regular, after: 10 },
     ];
     const estimatedHeight = entries.reduce((total, entry) =>
       total + wrapResults(entry.text, entry.font, entry.size, interventionWidth).length * entry.gap + entry.after, 0);
@@ -1329,17 +1514,13 @@ export async function renderGeneralReportPreview(input: {
   interventionPage.drawText("G) RECOMENDACIONES Y ACCIONES DE INTERVENCIÓN:", {
     x: interventionMargin, y: interventionY, size: 12, font: bold, color: blue,
   });
-  interventionY -= 28;
-  interventionPage.drawText("Determinación de Niveles de Acción", {
-    x: interventionMargin, y: interventionY, size: 12, font: bold, color: distributionInk,
-  });
   interventionY -= 34;
 
   const riskLevel = input.executiveResults.globalLevel;
-  const riskLabel = riskLevel ? REPORT_RISK_LABEL[riskLevel].toLocaleUpperCase("es-MX") : "SIN RESULTADO";
-  const averagePoints = input.executiveResults.averageScore?.toFixed(1) ?? "SIN RESULTADO";
-  const categoryLabel = input.riskDistributions.categoryTop?.name.toLocaleUpperCase("es-MX") ?? "SIN RESULTADO";
-  const domainLabel = input.riskDistributions.domainTop?.name.toLocaleUpperCase("es-MX") ?? "SIN RESULTADO";
+  const riskLabel = riskLevel ? REPORT_RISK_LABEL[riskLevel] : "Sin resultado";
+  const averagePoints = input.executiveResults.averageScore?.toFixed(1) ?? "Sin resultado";
+  const categoryLabel = input.riskDistributions.categoryTop?.name ? normalizeDynamicText(input.riskDistributions.categoryTop.name) : "Sin resultado";
+  const domainLabel = input.riskDistributions.domainTop?.name ? normalizeDynamicText(input.riskDistributions.domainTop.name) : "Sin resultado";
 
   const organizationalCase = riskLevel === "nulo" || riskLevel === "bajo" ? "A"
     : riskLevel === "medio" ? "B" : "C";
@@ -1365,8 +1546,8 @@ export async function renderGeneralReportPreview(input: {
     B: "Sensibilización Preventiva por Áreas",
     C: "Intervención Focalizada por Áreas",
   };
-  const mediumDepartmentNames = mediumDepartments.map(group => group.name.toLocaleUpperCase("es-MX")).join(", ") || "NINGUNO";
-  const criticalDepartmentNames = criticalDepartments.map(group => group.name.toLocaleUpperCase("es-MX")).join(", ") || "NINGUNO";
+  const mediumDepartmentNames = mediumDepartments.map(group => normalizeDynamicText(group.name)).join(", ") || "Ninguno";
+  const criticalDepartmentNames = criticalDepartments.map(group => normalizeDynamicText(group.name)).join(", ") || "Ninguno";
   const groupText = {
     A: "Al no registrarse concentraciones de riesgo Medio, Alto o Muy Alto por departamento, las acciones grupales se enfocarán en mantener las prácticas de reconocimiento, integración y comunicación abierta para detectar de forma temprana cualquier variación en los equipos de trabajo.",
     B: `Aunque no se presentan departamentos en niveles críticos (Alto o Muy Alto), se detectaron focos preventivos en nivel Medio. Se recomienda implementar sesiones de sensibilización, talleres de comunicación y fortalecimiento del apoyo social en: ${mediumDepartmentNames}, atendiendo especialmente el dominio ${domainLabel}.`,
@@ -1378,7 +1559,7 @@ export async function renderGeneralReportPreview(input: {
   const thirdLevelPresent = input.executiveResults.thirdLevelEmployees > 0;
   const clinicalTitle = thirdLevelPresent ? "Atención Clínica y Protocolaria Obligatoria" : "Prevención General";
   const clinicalText = thirdLevelPresent
-    ? `En apego a los numerales 5.5, 5.6 y 8.2 de la NOM-035-STPS-2018, es obligatorio activar los protocolos de atención y canalizar a valoración médica o psicológica (institución de seguridad social, privada o médico de la empresa) a los ${input.executiveResults.thirdLevelEmployees} colaboradores identificados en situación crítica (${input.executiveResults.clinicalCount} por Acontecimientos Traumáticos Severos, ${input.executiveResults.violenceCount} por Violencia Laboral crítica y ${input.executiveResults.levels.muy_alto} por Riesgo Global Muy Alto), garantizando su seguimiento clínico y estricta confidencialidad.`
+    ? `En apego a los numerales 5.5, 5.6 y 8.2 de la NOM-035-STPS, es obligatorio activar los protocolos de atención y canalizar a valoración médica o psicológica (institución de seguridad social, privada o médico de la empresa) a los ${input.executiveResults.thirdLevelEmployees} colaboradores identificados en situación crítica (${input.executiveResults.clinicalCount} por Acontecimientos Traumáticos Severos, ${input.executiveResults.violenceCount} por Violencia Laboral crítica y ${input.executiveResults.levels.muy_alto} por Riesgo Global Muy Alto), garantizando su seguimiento clínico y estricta confidencialidad.`
     : "No se detectaron colaboradores que requieran intervención clínica o valoración psicológica individual obligatoria (0 casos en Acontecimientos Traumáticos Severos, Violencia Laboral crítica o Riesgo Global Muy Alto); se recomienda mantener disponibles recursos informativos de salud mental y los canales confidenciales de atención preventiva.";
   interventionY -= 14;
   interventionBlock("3. Plano Individual / Clínico (Tercer Nivel)", clinicalTitle, clinicalText);
@@ -1403,7 +1584,7 @@ export async function renderGeneralReportPreview(input: {
     let correctiveCategory = "";
     for (const entry of input.riskHierarchy) {
       if (entry.kind === "category") {
-        correctiveCategory = entry.name.toLocaleUpperCase("es-MX");
+        correctiveCategory = entry.name;
         continue;
       }
       const domainName = entry.kind === "domain" ? entry.name : entry.domainName;
@@ -1417,8 +1598,8 @@ export async function renderGeneralReportPreview(input: {
       if (!departments.length) continue;
       correctiveRows.push({
         category: correctiveCategory,
-        factor: entry.name.toLocaleUpperCase("es-MX"),
-        departments,
+        factor: entry.name,
+        departments: departments.map(item => normalizeDynamicText(item)),
         intervention: catalog.intervention,
         impact: catalog.impact,
       });
@@ -1427,42 +1608,109 @@ export async function renderGeneralReportPreview(input: {
       let correctivePage = doc.addPage([612, 792]);
       const correctiveMargin = 42;
       const correctiveWidth = 612 - correctiveMargin * 2;
-      let correctiveY = 742;
-      const correctiveColumns = [112, 91, 195, correctiveWidth - 398];
+      let correctiveY = PAGE_TOP;
+      const correctiveColumns = [138, 90, 180, correctiveWidth - 408];
       const correctiveHeaders = ["Factor de riesgo identificado", "Departamento", "Intervención correctiva", "Impacto esperado"];
+      const correctiveTextSize = BODY_SIZE;
+      const correctiveHeaderSize = 9;
+      const correctiveLineGap = BODY_SIZE * 1.25;
+      const correctiveHeaderGap = 12;
+      const correctiveInset = 8;
+      const correctiveTopPad = 12;
+      const correctiveCellPad = 18;
+      const drawCorrectiveJustified = (
+        page: typeof correctivePage,
+        lines: string[],
+        x: number,
+        topY: number,
+        maxWidth: number,
+        size: number,
+        font: PDFFont,
+        lineGap: number,
+      ) => {
+        lines.forEach((line, lineIndex) => {
+          const words = line.split(" ").filter(Boolean);
+          const isLast = lineIndex === lines.length - 1;
+          const y = topY - lineIndex * lineGap;
+          if (!isLast && words.length > 1) {
+            const wordsWidth = words.reduce((total, word) => total + font.widthOfTextAtSize(word, size), 0);
+            const wordGap = (maxWidth - wordsWidth) / (words.length - 1);
+            let currentX = x;
+            for (const word of words) {
+              page.drawText(word, { x: currentX, y, size, font, color: distributionInk });
+              currentX += font.widthOfTextAtSize(word, size) + wordGap;
+            }
+          } else if (line) {
+            page.drawText(line, { x, y, size, font, color: distributionInk });
+          }
+        });
+      };
       const factorLabelLines = (category: string, factor: string) => {
-        const maxWidth = correctiveColumns[0] - 10;
-        const categoryLines = wrapResults(category ? `- ${category} -` : "-", bold, 7.2, maxWidth)
+        const maxWidth = correctiveColumns[0] - correctiveInset * 2;
+        const categoryLines = wrapResults(category ? `- ${category} -` : "-", bold, correctiveTextSize, maxWidth)
           .map(text => ({ text, font: bold }));
-        const factorLines = wrapResults(`${factor}*`, regular, 7.2, maxWidth)
+        const factorLines = wrapResults(`${factor}*`, regular, correctiveTextSize, maxWidth)
           .map(text => ({ text, font: regular }));
         return [...categoryLines, ...factorLines];
       };
       const drawCorrectiveHeader = () => {
-        const cellHeight = Math.max(...correctiveHeaders.map((label, index) =>
-          wrapResults(label, bold, 7.4, correctiveColumns[index] - 10).length * 8.4 + 10), 28);
+        const headerLines = correctiveHeaders.map((label, index) =>
+          wrapResults(label, bold, correctiveHeaderSize, Math.max(20, correctiveColumns[index] - correctiveInset * 2)));
+        const cellHeight = Math.max(...headerLines.map(lines => lines.length * correctiveHeaderGap + correctiveCellPad), 34);
         let x = correctiveMargin;
-        correctiveHeaders.forEach((label, index) => {
-          const lines = wrapResults(label, bold, 7.4, correctiveColumns[index] - 10);
-          const topPad = index === correctiveHeaders.length - 1 ? 16 : 10;
-          correctivePage.drawRectangle({ x, y: correctiveY - cellHeight, width: correctiveColumns[index], height: cellHeight, color: rgb(0.95, 0.95, 0.96), borderColor: rgb(0.35, 0.35, 0.37), borderWidth: 0.5 });
-          lines.forEach((line, lineIndex) => correctivePage.drawText(line, { x: x + 5, y: correctiveY - topPad - lineIndex * 8.4, size: 7.4, font: bold, color: distributionInk }));
-          x += correctiveColumns[index];
+        correctiveHeaders.forEach((_label, index) => {
+          const lines = headerLines[index];
+          const colW = correctiveColumns[index];
+          correctivePage.drawRectangle({
+            x,
+            y: correctiveY - cellHeight,
+            width: colW,
+            height: cellHeight,
+            color: rgb(0.95, 0.95, 0.96),
+            borderColor: rgb(0.35, 0.35, 0.37),
+            borderWidth: 0.5,
+          });
+          const blockHeight = lines.length * correctiveHeaderGap;
+          const startY = correctiveY - (cellHeight - blockHeight) / 2 - correctiveHeaderSize * 0.15;
+          lines.forEach((line, lineIndex) => {
+            const measured = bold.widthOfTextAtSize(line, correctiveHeaderSize);
+            const textX = x + Math.max(correctiveInset, (colW - measured) / 2);
+            correctivePage.drawText(line, {
+              x: Math.min(textX, x + colW - correctiveInset - 1),
+              y: startY - lineIndex * correctiveHeaderGap,
+              size: correctiveHeaderSize,
+              font: bold,
+              color: distributionInk
+            });
+          });
+          x += colW;
           if (index === correctiveHeaders.length - 1) correctiveY -= cellHeight;
         });
       };
-      correctivePage.drawText("PLAN DE INTERVENCIÓN CORRECTIVO:", {
-        x: correctiveMargin, y: correctiveY, size: 12, font: bold, color: blue,
-      });
+      {
+        const correctiveTitle = "PLAN DE INTERVENCIÓN CORRECTIVO:";
+        const correctiveTitleSize = 12;
+        correctivePage.drawText(correctiveTitle, {
+          x: correctiveMargin + (correctiveWidth - bold.widthOfTextAtSize(correctiveTitle, correctiveTitleSize)) / 2,
+          y: correctiveY,
+          size: correctiveTitleSize,
+          font: bold,
+          color: blue,
+        });
+      }
       correctiveY -= 45;
       drawCorrectiveHeader();
       for (const row of correctiveRows) {
         const factorLines = factorLabelLines(row.category, row.factor);
         const cells = [row.departments.join(", "), row.intervention, row.impact];
         const fonts = [regular, regular, regular];
-        const sizes = [7, 7, 7];
-        const wrapped = cells.map((text, index) => wrapResults(text, fonts[index], sizes[index], correctiveColumns[index + 1] - 10));
-        const rowHeight = Math.max(34, factorLines.length * 8.2 + 10, ...wrapped.map(lines => lines.length * 8.2 + 10));
+        const sizes = [correctiveTextSize, correctiveTextSize, correctiveTextSize];
+        const wrapped = cells.map((text, index) => wrapResults(text, fonts[index], sizes[index], correctiveColumns[index + 1] - correctiveInset * 2));
+        const rowHeight = Math.max(
+          44,
+          factorLines.length * correctiveLineGap + correctiveCellPad,
+          ...wrapped.map(lines => lines.length * correctiveLineGap + correctiveCellPad),
+        );
         if (correctiveY - rowHeight < PAGE_BOTTOM) {
           correctivePage = doc.addPage([612, 792]);
           correctiveY = PAGE_TOP;
@@ -1470,24 +1718,51 @@ export async function renderGeneralReportPreview(input: {
         }
         let x = correctiveMargin;
         correctivePage.drawRectangle({ x, y: correctiveY - rowHeight, width: correctiveColumns[0], height: rowHeight, color: white, borderColor: rgb(0.65, 0.65, 0.67), borderWidth: 0.4 });
-        factorLines.forEach((line, lineIndex) => correctivePage.drawText(line.text, {
-          x: x + 5,
-          y: correctiveY - 10 - lineIndex * 8.2,
-          size: 7.2,
-          font: line.font,
-          color: distributionInk,
-        }));
+        // Columna 1 (factor): alineada a la izquierda, sin justificar.
+        factorLines.forEach((line, lineIndex) => {
+          correctivePage.drawText(line.text, {
+            x: x + correctiveInset,
+            y: correctiveY - correctiveTopPad - lineIndex * correctiveLineGap,
+            size: correctiveTextSize,
+            font: line.font,
+            color: distributionInk,
+          });
+        });
         x += correctiveColumns[0];
         cells.forEach((_, index) => {
-          const topPad = index === cells.length - 1 ? 16 : 10;
-          correctivePage.drawRectangle({ x, y: correctiveY - rowHeight, width: correctiveColumns[index + 1], height: rowHeight, color: index % 2 ? white : rgb(0.99, 0.99, 0.99), borderColor: rgb(0.65, 0.65, 0.67), borderWidth: 0.4 });
-          wrapped[index].forEach((line, lineIndex) => correctivePage.drawText(line, {
-            x: x + 5,
-            y: correctiveY - topPad - lineIndex * 8.2,
-            size: sizes[index],
-            font: fonts[index],
-            color: distributionInk,
-          }));
+          correctivePage.drawRectangle({
+            x,
+            y: correctiveY - rowHeight,
+            width: correctiveColumns[index + 1],
+            height: rowHeight,
+            color: index % 2 ? white : rgb(0.99, 0.99, 0.99),
+            borderColor: rgb(0.65, 0.65, 0.67),
+            borderWidth: 0.4,
+          });
+          if (index === 0) {
+            // Columna 2 (departamento): izquierda, sin justificar.
+            wrapped[index].forEach((line, lineIndex) => {
+              correctivePage.drawText(line, {
+                x: x + correctiveInset,
+                y: correctiveY - correctiveTopPad - lineIndex * correctiveLineGap,
+                size: sizes[index],
+                font: fonts[index],
+                color: distributionInk,
+              });
+            });
+          } else {
+            // Columnas 3 y 4: justificadas.
+            drawCorrectiveJustified(
+              correctivePage,
+              wrapped[index],
+              x + correctiveInset,
+              correctiveY - correctiveTopPad,
+              correctiveColumns[index + 1] - correctiveInset * 2,
+              sizes[index],
+              fonts[index],
+              correctiveLineGap,
+            );
+          }
           x += correctiveColumns[index + 1];
         });
         correctiveY -= rowHeight;
@@ -1511,7 +1786,7 @@ export async function renderGeneralReportPreview(input: {
     let preventiveCategory = "";
     for (const entry of input.riskHierarchy) {
       if (entry.kind === "category") {
-        preventiveCategory = entry.name.toLocaleUpperCase("es-MX");
+        preventiveCategory = entry.name;
         continue;
       }
       const domainName = entry.kind === "domain" ? entry.name : entry.domainName;
@@ -1525,8 +1800,8 @@ export async function renderGeneralReportPreview(input: {
       if (!departments.length) continue;
       preventiveRows.push({
         category: preventiveCategory,
-        factor: entry.name.toLocaleUpperCase("es-MX"),
-        departments,
+        factor: entry.name,
+        departments: departments.map(item => normalizeDynamicText(item)),
         intervention: catalog.intervention,
         impact: catalog.impact,
       });
@@ -1535,63 +1810,162 @@ export async function renderGeneralReportPreview(input: {
       let preventivePage = doc.addPage([612, 792]);
       const preventiveMargin = 42;
       const preventiveWidth = 612 - preventiveMargin * 2;
-      let preventiveY = 742;
-      const preventiveColumns = [112, 91, 195, preventiveWidth - 398];
+      let preventiveY = PAGE_TOP;
+      const preventiveColumns = [138, 90, 180, preventiveWidth - 408];
       const preventiveHeaders = ["Factor de riesgo identificado", "Departamento", "Intervención Dinámica (Nivel Medio)", "Impacto Esperado"];
+      const preventiveTextSize = BODY_SIZE;
+      const preventiveHeaderSize = 9;
+      const preventiveLineGap = BODY_SIZE * 1.25;
+      const preventiveHeaderGap = 12;
+      const preventiveInset = 8;
+      const preventiveTopPad = 12;
+      const preventiveCellPad = 18;
+      const drawPreventiveJustified = (
+        page: typeof preventivePage,
+        lines: string[],
+        x: number,
+        topY: number,
+        maxWidth: number,
+        size: number,
+        font: PDFFont,
+        lineGap: number,
+      ) => {
+        lines.forEach((line, lineIndex) => {
+          const words = line.split(" ").filter(Boolean);
+          const isLast = lineIndex === lines.length - 1;
+          const y = topY - lineIndex * lineGap;
+          if (!isLast && words.length > 1) {
+            const wordsWidth = words.reduce((total, word) => total + font.widthOfTextAtSize(word, size), 0);
+            const wordGap = (maxWidth - wordsWidth) / (words.length - 1);
+            let currentX = x;
+            for (const word of words) {
+              page.drawText(word, { x: currentX, y, size, font, color: distributionInk });
+              currentX += font.widthOfTextAtSize(word, size) + wordGap;
+            }
+          } else if (line) {
+            page.drawText(line, { x, y, size, font, color: distributionInk });
+          }
+        });
+      };
       const factorLabelLines = (category: string, factor: string) => {
-        const maxWidth = preventiveColumns[0] - 10;
-        const categoryLines = wrapResults(category ? `- ${category} -` : "-", bold, 7.2, maxWidth)
+        const maxWidth = preventiveColumns[0] - preventiveInset * 2;
+        const categoryLines = wrapResults(category ? `- ${category} -` : "-", bold, preventiveTextSize, maxWidth)
           .map(text => ({ text, font: bold }));
-        const factorLines = wrapResults(`${factor}*`, regular, 7.2, maxWidth)
+        const factorLines = wrapResults(`${factor}*`, regular, preventiveTextSize, maxWidth)
           .map(text => ({ text, font: regular }));
         return [...categoryLines, ...factorLines];
       };
       const drawPreventiveHeader = () => {
-        const headerHeight = Math.max(...preventiveHeaders.map((label, index) =>
-          wrapResults(label, bold, 7.4, preventiveColumns[index] - 10).length * 8.4 + 10), 28);
+        const headerLines = preventiveHeaders.map((label, index) =>
+          wrapResults(label, bold, preventiveHeaderSize, Math.max(20, preventiveColumns[index] - preventiveInset * 2)));
+        const cellHeight = Math.max(...headerLines.map(lines => lines.length * preventiveHeaderGap + preventiveCellPad), 34);
         let x = preventiveMargin;
-        preventiveHeaders.forEach((label, index) => {
-          const lines = wrapResults(label, bold, 7.4, preventiveColumns[index] - 10);
-          const topPad = index === preventiveHeaders.length - 1 ? 16 : 10;
-          preventivePage.drawRectangle({ x, y: preventiveY - headerHeight, width: preventiveColumns[index], height: headerHeight, color: rgb(0.95, 0.95, 0.96), borderColor: rgb(0.35, 0.35, 0.37), borderWidth: 0.5 });
-          lines.forEach((line, lineIndex) => preventivePage.drawText(line, { x: x + 5, y: preventiveY - topPad - lineIndex * 8.4, size: 7.4, font: bold, color: distributionInk }));
-          x += preventiveColumns[index];
+        preventiveHeaders.forEach((_label, index) => {
+          const lines = headerLines[index];
+          const colW = preventiveColumns[index];
+          preventivePage.drawRectangle({
+            x,
+            y: preventiveY - cellHeight,
+            width: colW,
+            height: cellHeight,
+            color: rgb(0.95, 0.95, 0.96),
+            borderColor: rgb(0.35, 0.35, 0.37),
+            borderWidth: 0.5,
+          });
+          const blockHeight = lines.length * preventiveHeaderGap;
+          const startY = preventiveY - (cellHeight - blockHeight) / 2 - preventiveHeaderSize * 0.15;
+          lines.forEach((line, lineIndex) => {
+            const measured = bold.widthOfTextAtSize(line, preventiveHeaderSize);
+            const textX = x + Math.max(preventiveInset, (colW - measured) / 2);
+            preventivePage.drawText(line, {
+              x: Math.min(textX, x + colW - preventiveInset - 1),
+              y: startY - lineIndex * preventiveHeaderGap,
+              size: preventiveHeaderSize,
+              font: bold,
+              color: distributionInk,
+            });
+          });
+          x += colW;
+          if (index === preventiveHeaders.length - 1) preventiveY -= cellHeight;
         });
-        preventiveY -= headerHeight;
       };
-      preventivePage.drawText("PARA EL PLAN DE INTERVENCIÓN PREVENTIVO:", {
-        x: preventiveMargin, y: preventiveY, size: 12, font: bold, color: blue,
-      });
-      preventiveY -= 17;
-      preventivePage.drawText("APARECEN EN CASO QUE HAYA MEDIOS", {
-        x: preventiveMargin, y: preventiveY, size: 10, font: bold, color: rgb(0.18, 0.19, 0.57),
-      });
-      preventiveY -= 25;
+      {
+        const preventiveTitle = "PLAN DE INTERVENCIÓN PREVENTIVO:";
+        const preventiveTitleSize = 12;
+        preventivePage.drawText(preventiveTitle, {
+          x: preventiveMargin + (preventiveWidth - bold.widthOfTextAtSize(preventiveTitle, preventiveTitleSize)) / 2,
+          y: preventiveY,
+          size: preventiveTitleSize,
+          font: bold,
+          color: blue,
+        });
+      }
+      preventiveY -= 45;
       drawPreventiveHeader();
       for (const row of preventiveRows) {
         const factorLines = factorLabelLines(row.category, row.factor);
         const cells = [row.departments.join(", "), row.intervention, row.impact];
         const fonts = [regular, regular, regular];
-        const sizes = [7, 7, 7];
-        const wrapped = cells.map((text, index) => wrapResults(text, fonts[index], sizes[index], preventiveColumns[index + 1] - 10));
-        const rowHeight = Math.max(34, factorLines.length * 8.2 + 10, ...wrapped.map(lines => lines.length * 8.2 + 10));
+        const sizes = [preventiveTextSize, preventiveTextSize, preventiveTextSize];
+        const wrapped = cells.map((text, index) =>
+          wrapResults(text, fonts[index], sizes[index], preventiveColumns[index + 1] - preventiveInset * 2));
+        const rowHeight = Math.max(
+          44,
+          factorLines.length * preventiveLineGap + preventiveCellPad,
+          ...wrapped.map(lines => lines.length * preventiveLineGap + preventiveCellPad),
+        );
         if (preventiveY - rowHeight < PAGE_BOTTOM) {
           preventivePage = doc.addPage([612, 792]);
           preventiveY = PAGE_TOP;
           drawPreventiveHeader();
         }
         let x = preventiveMargin;
-        preventivePage.drawRectangle({ x, y: preventiveY - rowHeight, width: preventiveColumns[0], height: rowHeight, color: white, borderColor: rgb(0.65, 0.65, 0.67), borderWidth: 0.4 });
-        factorLines.forEach((line, lineIndex) => preventivePage.drawText(line.text, {
-          x: x + 5, y: preventiveY - 10 - lineIndex * 8.2, size: 7.2, font: line.font, color: distributionInk,
-        }));
+        preventivePage.drawRectangle({
+          x, y: preventiveY - rowHeight, width: preventiveColumns[0], height: rowHeight,
+          color: white, borderColor: rgb(0.65, 0.65, 0.67), borderWidth: 0.4,
+        });
+        factorLines.forEach((line, lineIndex) => {
+          preventivePage.drawText(line.text, {
+            x: x + preventiveInset,
+            y: preventiveY - preventiveTopPad - lineIndex * preventiveLineGap,
+            size: preventiveTextSize,
+            font: line.font,
+            color: distributionInk,
+          });
+        });
         x += preventiveColumns[0];
         cells.forEach((_, index) => {
-          const topPad = index === cells.length - 1 ? 16 : 10;
-          preventivePage.drawRectangle({ x, y: preventiveY - rowHeight, width: preventiveColumns[index + 1], height: rowHeight, color: index % 2 ? white : rgb(0.99, 0.99, 0.99), borderColor: rgb(0.65, 0.65, 0.67), borderWidth: 0.4 });
-          wrapped[index].forEach((line, lineIndex) => preventivePage.drawText(line, {
-            x: x + 5, y: preventiveY - topPad - lineIndex * 8.2, size: sizes[index], font: fonts[index], color: distributionInk,
-          }));
+          preventivePage.drawRectangle({
+            x,
+            y: preventiveY - rowHeight,
+            width: preventiveColumns[index + 1],
+            height: rowHeight,
+            color: index % 2 ? white : rgb(0.99, 0.99, 0.99),
+            borderColor: rgb(0.65, 0.65, 0.67),
+            borderWidth: 0.4,
+          });
+          if (index === 0) {
+            wrapped[index].forEach((line, lineIndex) => {
+              preventivePage.drawText(line, {
+                x: x + preventiveInset,
+                y: preventiveY - preventiveTopPad - lineIndex * preventiveLineGap,
+                size: sizes[index],
+                font: fonts[index],
+                color: distributionInk,
+              });
+            });
+          } else {
+            drawPreventiveJustified(
+              preventivePage,
+              wrapped[index],
+              x + preventiveInset,
+              preventiveY - preventiveTopPad,
+              preventiveColumns[index + 1] - preventiveInset * 2,
+              sizes[index],
+              fonts[index],
+              preventiveLineGap,
+            );
+          }
           x += preventiveColumns[index + 1];
         });
         preventiveY -= rowHeight;
@@ -1600,6 +1974,8 @@ export async function renderGeneralReportPreview(input: {
   }
 
   // Plan de canalización clínico para casos de violencia crítica o acontecimientos traumáticos severos.
+  // Si hay canalización, la segunda lista y el apartado H comparten la misma hoja.
+  let shareResponsibleWithAction: { page: ReturnType<typeof doc.addPage>; y: number } | null = null;
   if (input.executiveResults.violenceCount > 0) {
     let actionPage = doc.addPage([612, 792]);
     const actionMargin = 72;
@@ -1609,9 +1985,10 @@ export async function renderGeneralReportPreview(input: {
       actionPage = doc.addPage([612, 792]);
       actionY = PAGE_TOP;
     };
-    const actionText = (text: string, options: { size?: number; gap?: number; font?: PDFFont; color?: ReturnType<typeof rgb>; after?: number; justify?: boolean } = {}) => {
+    const actionText = (text: string, options: { size?: number; gap?: number; font?: PDFFont; color?: ReturnType<typeof rgb>; after?: number; justify?: boolean; center?: boolean } = {}) => {
       const size = options.size ?? BODY_SIZE;
-      const gap = options.gap ?? BODY_GAP;
+      // Interlineado 1.5 (mismo criterio del resto del informe).
+      const gap = options.gap ?? size * 1.5;
       const font = options.font ?? regular;
       const lines = wrapResults(text, font, size, actionWidth);
       if (lines.length && actionY - Math.min(lines.length, 3) * gap < PAGE_BOTTOM) nextActionPage();
@@ -1626,95 +2003,185 @@ export async function renderGeneralReportPreview(input: {
             actionPage.drawText(word, { x: currentX, y: actionY, size, font, color: options.color ?? distributionInk });
             currentX += font.widthOfTextAtSize(word, size) + wordGap;
           }
-        } else actionPage.drawText(line, { x: actionMargin, y: actionY, size, font, color: options.color ?? distributionInk });
+        } else {
+          const x = options.center
+            ? actionMargin + (actionWidth - font.widthOfTextAtSize(line, size)) / 2
+            : actionMargin;
+          actionPage.drawText(line, { x, y: actionY, size, font, color: options.color ?? distributionInk });
+        }
         actionY -= gap;
       });
       actionY -= options.after ?? 6;
     };
-    
-    actionText("PLAN DE CANALIZACIÓN: EVENTO TRAUMÁTICO SEVERO, VIOLENCIA LABORAL Y MOBBING", { size: 12, font: bold, color: blue, after: 13 });
-    actionText("Tipo de Intervención:", { font: bold, after: 1 });
+
+    actionText("PLAN DE CANALIZACIÓN: EVENTO TRAUMÁTICO SEVERO, VIOLENCIA LABORAL Y MOBBING", {
+      size: 12, font: bold, color: blue, after: 16, center: true,
+    });
+    actionText("Tipo de Intervención:", { font: bold, color: dynamicBlack, after: 4 });
     [
       "1. Activación inmediata del Protocolo de Atención de Casos de Violencia Laboral y Mobbing.",
       "2. Realización de entrevistas confidenciales y seguras con las personas afectadas para documentar los hechos.",
       "3. Implementación de medidas de protección cautelares para evitar la reincidencia o represalias.",
       "4. Sesiones de sensibilización grupal sobre respeto, ética y límites profesionales en los departamentos afectados.",
-    ].forEach(line => actionText(line, { after: 0 }));
-    actionText("Impacto Esperado:", { font: bold, after: 1 });
-    actionText("Garantizar un entorno libre de hostigamiento, mejorar la seguridad psicológica del equipo y cumplir con la responsabilidad legal de proteger la integridad de los trabajadores, fortaleciendo la confianza en los mecanismos institucionales de la empresa.", { justify: true, after: 14 });
-    actionText("LISTA DE PERSONAS AFECTADAS POR VIOLENCIA:", { font: bold, after: 2 });
-    const violenceNames = [...new Set(input.executiveResults.violenceEmployees)].map(name => name.toLocaleUpperCase("es-MX"));
-    (violenceNames.length ? violenceNames : ["SIN CASOS DE VIOLENCIA DETECTADOS"]).forEach((name, index) => actionText(`${index + 1}.- ${name}`, { after: 0 }));
-    actionY -= 12;
-    actionText("LISTA DE PERSONAS AFECTADAS POR EVENTO TRAUMÁTICO SEVERO:", { font: bold, after: 2 });
-    const clinicalNames = [...new Set(input.executiveResults.clinicalEmployees)].map(name => name.toLocaleUpperCase("es-MX"));
-    (clinicalNames.length ? clinicalNames : ["SIN CASOS DE EVENTO TRAUMATICO SEVERO DETECTADO"]).forEach((name, index) => actionText(`${index + 1}.- ${name}`, { after: 0 }));
+    ].forEach(line => actionText(line, { after: 2 }));
+    actionText("Impacto Esperado:", { font: bold, color: dynamicBlack, after: 4 });
+    actionText("Garantizar un entorno libre de hostigamiento, mejorar la seguridad psicológica del equipo y cumplir con la responsabilidad legal de proteger la integridad de los trabajadores, fortaleciendo la confianza en los mecanismos institucionales de la empresa.", { justify: true, after: 16 });
+    const drawAffectedList = (title: string, names: string[], emptyLabel: string) => {
+      actionText(title, { font: bold, color: dynamicBlack, after: 8, center: true });
+      const items = (names.length ? names : [emptyLabel]).map((name, index) =>
+        `${index + 1}.- ${normalizeDynamicText(name)}`);
+      const size = BODY_SIZE;
+      const gap = size * 1.5;
+      if (items.length <= 1) {
+        items.forEach(item => actionText(item, { after: 2 }));
+        actionY -= 8;
+        return;
+      }
+      const colGap = 18;
+      const colWidth = (actionWidth - colGap) / 2;
+      const leftX = actionMargin;
+      const rightX = actionMargin + colWidth + colGap;
+      const mid = Math.ceil(items.length / 2);
+      const columns = [items.slice(0, mid), items.slice(mid)].map(colItems =>
+        colItems.flatMap(item => wrapResults(item, regular, size, colWidth)));
+      const rows = Math.max(columns[0].length, columns[1].length);
+      for (let row = 0; row < rows; row++) {
+        if (actionY - gap < PAGE_BOTTOM) nextActionPage();
+        if (columns[0][row]) {
+          actionPage.drawText(columns[0][row], {
+            x: leftX, y: actionY, size, font: regular, color: distributionInk,
+          });
+        }
+        if (columns[1][row]) {
+          actionPage.drawText(columns[1][row], {
+            x: rightX, y: actionY, size, font: regular, color: distributionInk,
+          });
+        }
+        actionY -= gap;
+      }
+      actionY -= 10;
+    };
+
+    drawAffectedList(
+      "LISTA DE PERSONAS AFECTADAS POR VIOLENCIA:",
+      [...new Set(input.executiveResults.violenceEmployees)],
+      "SIN CASOS DE VIOLENCIA DETECTADOS",
+    );
+    // Segunda lista + apartado H comparten la página siguiente.
+    nextActionPage();
+    drawAffectedList(
+      "LISTA DE PERSONAS AFECTADAS POR EVENTO TRAUMÁTICO SEVERO:",
+      [...new Set(input.executiveResults.clinicalEmployees)],
+      "SIN CASOS DE EVENTO TRAUMATICO SEVERO DETECTADO",
+    );
+    shareResponsibleWithAction = { page: actionPage, y: actionY };
   }
 
-  // Apartado H de cierre: responsable, representante y espacios para firmas.
-  const responsiblePage = doc.addPage([612, 792]);
-  sectionStartPage.H = doc.getPageCount();
-  const responsibleMargin = 56.7;
-  const responsibleWidth = 612 - responsibleMargin * 2;
+  // Apartado H: tabla de firmas 2×2 idéntica al reporte individual (mayúsculas + tipografía).
+  const responsibleMargin = 56.69291338582678;
+  const responsibleWidth = 498.6141732283464;
   const responsibleColumnWidth = responsibleWidth / 2;
-  const responsibleTop = 700;
-  const responsibleSignatureCellHeight = 120;
-  const responsibleInfoHeight = 142;
-  const responsibleInk = rgb(0.12, 0.12, 0.13);
-  responsiblePage.drawText("H) DATOS DEL RESPONSABLE DE LA EVALUACIÓN:", {
-    x: responsibleMargin, y: 742, size: 12, font: bold, color: blue,
-  });
-  const responsibleHeadings = ["FIRMA CONSULTOR RESPONSABLE", "FIRMA REPRESENTANTE DE LA EMPRESA"];
-  const responsibleInfoY = responsibleTop - responsibleSignatureCellHeight;
-  const responsibleInfoBottom = responsibleInfoY - responsibleInfoHeight;
-  for (let index = 0; index < 2; index++) {
-    const x = responsibleMargin + index * responsibleColumnWidth;
-    responsiblePage.drawRectangle({ x, y: responsibleInfoY, width: responsibleColumnWidth, height: responsibleSignatureCellHeight, borderColor: responsibleInk, borderWidth: 0.8 });
-    const lines = wrapResults(responsibleHeadings[index], bold, 8.5, responsibleColumnWidth - 16);
-    lines.forEach((line, lineIndex) => {
-      const lineWidth = bold.widthOfTextAtSize(line, 8.5);
-      responsiblePage.drawText(line, {
-        x: x + (responsibleColumnWidth - lineWidth) / 2,
-        y: responsibleTop - 14 - lineIndex * 10,
-        size: 8.5, font: bold, color: responsibleInk,
-      });
-    });
-    responsiblePage.drawRectangle({ x, y: responsibleInfoBottom, width: responsibleColumnWidth, height: responsibleInfoHeight, borderColor: responsibleInk, borderWidth: 0.8 });
+  const responsibleInk = rgb(0.15, 0.15, 0.17);
+  const responsibleLine = rgb(0.8, 0.8, 0.82);
+  const signInset = 10;
+  const signTitleSize = 9;
+  const signInfoSize = 8.5;
+  const signHeight = 78;
+  const signInfoLineGap = 13;
+  const upSign = (value: string | number | null | undefined) => String(value ?? "").toLocaleUpperCase("es");
+  const downloadDate = upSign(longDate(input.generatedAt) ?? date(input.generatedAt));
+  const consultantName = input.advisorName?.trim()
+    ? upSign(input.advisorName)
+    : upSign("Responsable no registrado");
+  const consultantSpecialty = input.advisorSpecialty?.trim()
+    ? upSign(input.advisorSpecialty)
+    : null;
+  const consultantLicense = input.advisorLicense?.trim()
+    ? upSign(`Cédula profesional: ${input.advisorLicense}`)
+    : null;
+  const representativeName = input.employerRepresentative?.trim()
+    ? upSign(input.employerRepresentative)
+    : null;
+  const leftInfo: Array<string | null> = [consultantName, consultantSpecialty, consultantLicense, downloadDate];
+  const rightInfo: Array<string | null> = [representativeName, downloadDate];
+  const signInfoLines = Math.max(
+    leftInfo.filter(Boolean).length || 1,
+    rightInfo.filter(Boolean).length || 1,
+    3,
+  );
+  const signInfoHeight = 14 + signInfoLines * signInfoLineGap;
+  const signTotalHeight = signHeight + signInfoHeight;
+  const responsibleBlockHeight = 36 + signTotalHeight;
+  let responsiblePage = shareResponsibleWithAction?.page;
+  // Baja un poco el bloque H para dar aire respecto a la lista superior.
+  let responsibleTitleY = (shareResponsibleWithAction?.y ?? PAGE_TOP) - 48;
+  if (!responsiblePage || responsibleTitleY - responsibleBlockHeight < PAGE_BOTTOM) {
+    responsiblePage = doc.addPage([612, 792]);
+    responsibleTitleY = PAGE_TOP - 48;
   }
+  sectionStartPage.H = doc.getPageCount();
+  responsiblePage.drawText("H) DATOS DEL RESPONSABLE DE LA EVALUACIÓN:", {
+    x: responsibleMargin, y: responsibleTitleY, size: 12, font: bold, color: blue,
+  });
+  const signTop = responsibleTitleY - 28;
+  const signMid = signTop - signHeight;
+  const signBottom = signTop - signTotalHeight;
+  responsiblePage.drawRectangle({
+    x: responsibleMargin, y: signBottom, width: responsibleWidth, height: signTotalHeight,
+    borderColor: responsibleLine, borderWidth: 0.9,
+  });
+  responsiblePage.drawLine({
+    start: { x: responsibleMargin + responsibleColumnWidth, y: signTop },
+    end: { x: responsibleMargin + responsibleColumnWidth, y: signBottom },
+    thickness: 0.9,
+    color: responsibleLine,
+  });
+  responsiblePage.drawLine({
+    start: { x: responsibleMargin, y: signMid },
+    end: { x: responsibleMargin + responsibleWidth, y: signMid },
+    thickness: 0.9,
+    color: responsibleLine,
+  });
+  const responsibleHeadings = ["FIRMA CONSULTOR RESPONSABLE", "FIRMA REPRESENTANTE DE LA EMPRESA"] as const;
+  responsibleHeadings.forEach((label, index) => {
+    const x = responsibleMargin + index * responsibleColumnWidth;
+    responsiblePage.drawText(label, {
+      x: x + (responsibleColumnWidth - bold.widthOfTextAtSize(label, signTitleSize)) / 2,
+      y: signTop - 16 - signTitleSize / 2,
+      size: signTitleSize,
+      font: bold,
+      color: responsibleInk,
+    });
+  });
   const advisorSignature = await embedAdvisorLogo(doc, input.advisorSignatureUrl);
   if (advisorSignature) {
-    const dims = advisorSignature.scale(Math.min(1, 160 / advisorSignature.width, 62 / advisorSignature.height));
+    const dims = advisorSignature.scale(Math.min(1, 150 / advisorSignature.width, 48 / advisorSignature.height));
     responsiblePage.drawImage(advisorSignature, {
       x: responsibleMargin + (responsibleColumnWidth - dims.width) / 2,
-      y: responsibleInfoY + (responsibleSignatureCellHeight - dims.height) / 2 - 8,
+      y: signMid + (signHeight - 22 - dims.height) / 2,
       width: dims.width,
       height: dims.height,
     });
   }
-  const downloadedLabel = `FECHA EN QUE SE DESCARGÓ: ${new Date(input.generatedAt).toLocaleDateString("es-MX", { timeZone: "America/Hermosillo", day: "numeric", month: "long", year: "numeric" }).toLocaleUpperCase("es-MX")}`;
-  const consultantName = input.advisorName?.trim().toLocaleUpperCase("es-MX") || "RESPONSABLE NO REGISTRADO";
-  const consultantSpecialty = input.advisorSpecialty?.trim().toLocaleUpperCase("es-MX") || "ESPECIALIDAD NO REGISTRADA";
-  const consultantLicense = input.advisorLicense?.trim().toLocaleUpperCase("es-MX") || "EN SU CASO";
-  const representativeName = input.employerRepresentative?.trim().toLocaleUpperCase("es-MX") || "REPRESENTANTE NO REGISTRADO";
-  const drawCenteredLines = (text: string, x: number, y: number, size: number, font: PDFFont, maxWidth: number) => {
-    const lines = wrapResults(text, font, size, maxWidth);
-    lines.forEach((line, index) => {
-      const lineWidth = font.widthOfTextAtSize(line, size);
-      responsiblePage.drawText(line, { x: x + (responsibleColumnWidth - lineWidth) / 2, y: y - index * (size + 2), size, font, color: responsibleInk });
-    });
-    return lines.length * (size + 2);
+  const fillSignInfo = (x: number, lines: Array<string | null>) => {
+    let y = signMid - 12;
+    for (const value of lines) {
+      if (!value) continue;
+      const wrapped = wrapResults(value, bold, signInfoSize, responsibleColumnWidth - signInset * 2);
+      wrapped.forEach((line, j) => {
+        responsiblePage.drawText(line, {
+          x: x + (responsibleColumnWidth - bold.widthOfTextAtSize(line, signInfoSize)) / 2,
+          y: y - signInfoSize - j * signInfoSize * 1.15,
+          size: signInfoSize,
+          font: bold,
+          color: responsibleInk,
+        });
+      });
+      y -= signInfoLineGap * Math.max(1, wrapped.length);
+    }
   };
-  let consultantInfoY = responsibleInfoY - 18;
-  consultantInfoY -= drawCenteredLines(consultantName, responsibleMargin + 5, consultantInfoY, 8.5, bold, responsibleColumnWidth - 18);
-  consultantInfoY -= 7;
-  consultantInfoY -= drawCenteredLines(consultantSpecialty, responsibleMargin + 5, consultantInfoY, 8, regular, responsibleColumnWidth - 18);
-  consultantInfoY -= 5;
-  drawCenteredLines(`CÉDULA PROFESIONAL: ${consultantLicense}`, responsibleMargin + 5, consultantInfoY, 8, regular, responsibleColumnWidth - 18);
-  drawCenteredLines(downloadedLabel, responsibleMargin + 5, responsibleInfoBottom + 12, 7.2, regular, responsibleColumnWidth - 18);
-
-  let representativeInfoY = responsibleInfoY - 24;
-  representativeInfoY -= drawCenteredLines(representativeName, responsibleMargin + responsibleColumnWidth + 5, representativeInfoY, 8.5, bold, responsibleColumnWidth - 18);
-  drawCenteredLines(downloadedLabel, responsibleMargin + responsibleColumnWidth + 5, responsibleInfoBottom + 12, 7.2, regular, responsibleColumnWidth - 18);
+  fillSignInfo(responsibleMargin, leftInfo);
+  fillSignInfo(responsibleMargin + responsibleColumnWidth, rightInfo);
 
   // Folios del índice (página 2), alineados a la derecha en la columna reservada.
   for (const slot of tocNumberSlots) {
@@ -1738,13 +2205,13 @@ export async function renderGeneralReportPreview(input: {
   const folio = `NOM035-${input.year}-${input.companyId.replace(/-/g, "").slice(0, 10).toUpperCase()}-GEN${
     input.riskGuide === "nom035_guia2" ? "-II" : input.riskGuide === "nom035_guia3" ? "-III" : ""
   }`;
-  const companyFooterName = input.companyName.trim().toLocaleUpperCase("es-MX");
+  const companyFooterName = normalizeDynamicText(input.companyName);
   const wrapFooterCompany = (text: string, maxWidth: number) => {
     const words = text.split(/\s+/).filter(Boolean);
     let line = "";
     for (const word of words) {
       const next = line ? `${line} ${word}` : word;
-      if (bold.widthOfTextAtSize(next, 9) > maxWidth && line) return line;
+      if (regular.widthOfTextAtSize(next, 9) > maxWidth && line) return line;
       line = next;
     }
     return line || text;
@@ -1782,10 +2249,10 @@ export async function renderGeneralReportPreview(input: {
     const folioLabel = `Folio: ${folio}`;
     const companyFooter = wrapFooterCompany(companyFooterName, 180);
     reportPage.drawText(companyFooter, {
-      x: footerLeft + footerWidth - bold.widthOfTextAtSize(companyFooter, 9),
+      x: footerLeft + footerWidth - regular.widthOfTextAtSize(companyFooter, 9),
       y: 56,
       size: 9,
-      font: bold,
+      font: regular,
       color: muted,
     });
     reportPage.drawText(folioLabel, {
@@ -2017,6 +2484,21 @@ const date = (iso: string | null) => iso ? new Date(iso).toLocaleDateString("es-
 const longDate = (iso: string | null) => iso
   ? new Date(iso).toLocaleDateString("es-MX", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Hermosillo" })
   : null;
+function normalizeDynamicText(value: string) {
+  const cleanValue = (value || "").trim().replace(/\s+/g, " ");
+  if (!cleanValue) return "No registrado";
+  const hasLowercase = /[a-záéíóúüñ]/.test(cleanValue);
+  const hasUppercase = /[A-ZÁÉÍÓÚÜÑ]/.test(cleanValue);
+  if (hasUppercase && !hasLowercase) {
+    return cleanValue
+      .toLocaleLowerCase("es-MX")
+      .replace(/[a-záéíóúüñ]+/gi, (word) => {
+        if (word.length <= 3) return word.toLocaleUpperCase("es-MX");
+        return `${word.charAt(0).toLocaleUpperCase("es-MX")}${word.slice(1)}`;
+      });
+  }
+  return cleanValue;
+}
 type Cell = { text: string; level?: RiskLevel; bold?: boolean; center?: boolean; background?: ReturnType<typeof rgb>; color?: ReturnType<typeof rgb>; indent?: number; section?: boolean };
 
 /** Letter-size layout, repeated table headers, complete rows and dynamic page numbers. */
@@ -2194,7 +2676,7 @@ export async function renderIndividualReport(data: IndividualReportData): Promis
   const binary = (value: boolean | undefined) => value == null ? "SIN RESULTADO DISPONIBLE" : value ? "SÍ DETECTADO" : "NO DETECTADO";
   const guideTitle = risk ? FORM_DEFINITIONS[risk.key].title : "Sin guía de riesgo disponible";
 
-  pdf.text("REPORTE INDIVIDUAL NOM-035-STPS-2018", { size: 20, bold: true, color: BLUE, after: 5 });
+  pdf.text("REPORTE INDIVIDUAL NOM-035-STPS", { size: 20, bold: true, color: BLUE, after: 5 });
   pdf.text("FACTORES DE RIESGO PSICOSOCIAL EN EL TRABAJO", { size: 12, after: 3 });
   pdf.text("IDENTIFICACIÓN, ANÁLISIS Y PREVENCIÓN", { size: 12, italic: true, after: 4 });
   pdf.text(
