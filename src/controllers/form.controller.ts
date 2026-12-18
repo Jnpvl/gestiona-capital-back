@@ -8,6 +8,7 @@ import {
   createFormAssignmentSchema,
   formModeSchema,
   parseEvaluationYearQuery,
+  parseSampleOnlyQuery,
 } from "../validators/form.validator";
 
 function param(req: Request, name: string): string {
@@ -100,6 +101,23 @@ export class FormController {
       const scope = getStaffScopeFromRequest(req);
       await companyService.assertStaffCanAccess(param(req, "id"), scope);
       res.json(await formService.companyResults(param(req, "id"), parseEvaluationYearQuery(req.query.year)));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportMuestreo(req: Request, res: Response, next: NextFunction) {
+    try {
+      const scope = getStaffScopeFromRequest(req);
+      await companyService.assertStaffCanAccess(param(req, "id"), scope);
+      const { buffer, filename } = await formService.exportMuestreoExcel(param(req, "id"), {
+        evaluationYear: parseEvaluationYearQuery(req.query.year),
+        sampleOnly: parseSampleOnlyQuery(req.query.sampleOnly),
+      });
+      res
+        .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        .attachment(filename)
+        .send(buffer);
     } catch (error) {
       next(error);
     }

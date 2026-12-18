@@ -36,6 +36,13 @@ export function parseEvaluationYearQuery(raw: unknown): number | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/** Query ?sampleOnly=true|1|yes — exportar solo la muestra Guía III. */
+export function parseSampleOnlyQuery(raw: unknown): boolean {
+  if (raw == null || raw === "") return false;
+  const value = String(Array.isArray(raw) ? raw[0] : raw).trim().toLowerCase();
+  return value === "true" || value === "1" || value === "yes";
+}
+
 export const formModeSchema = z.object({
   mode: z.enum(["admin_applied", "self"], { message: "Modo no válido" }),
 });

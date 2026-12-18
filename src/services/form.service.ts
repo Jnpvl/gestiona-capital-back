@@ -1,3 +1,4 @@
+import ExcelJS from "exceljs";
 import { AppError } from "../errors/app-error";
 import { findCompanyById } from "../repositories/company.repository";
 import { findStudentById } from "../repositories/student.repository";
@@ -42,6 +43,7 @@ import {
   YES_NO_OPTIONS, suggestFormKeys } from "../shared/forms";
 import { buildCensusMeta, buildSampleMeta } from "../shared/forms/sampling";
 import type { FormKey, FormScoreResult } from "../shared/forms";
+import { slugify } from "../shared/utils/slug";
 
 /** La calificación guardada es válida si ya tiene el formato actual. */
 function isCurrentScore(score: unknown): score is FormScoreResult {
@@ -679,6 +681,62 @@ export class FormService {
       ]);
     }
     return { formKey, unassigned: true };
+  }
+
+  /**
+   * Excel de Resultados generales: id, nombre, departamento, puesto.
+   * Con sampleOnly y muestreo Guía III activo, solo empleados seleccionados.
+   */
+  async exportMuestreoExcel(
+    companyId: string,
+    options: { evaluationYear?: number; sampleOnly?: boolean } = {},
+  ): Promise<{ buffer: Buffer; filename: string }> {
+    const company = await findCompanyById(companyId);
+    if (!company) throw new AppError(404, "Empresa no encontrada", "COMPANY_NOT_FOUND");
+    const year = options.evaluationYear ?? currentEvaluationYear();
+    const [employees, demographics, guia3Sampling] = await Promise.all([
+      findCompanyEmployeesBasic(companyId),
+      findCompanyDemographics(companyId, year),
+      findGuideSampling(companyId, "nom035_guia3", year),
+    ]);
+
+    const sampleSelected =
+      guia3Sampling?.mode === "sample" ? new Set(guia3Sampling.selectedStudentIds) : null;
+    const rows =
+      options.sampleOnly && sampleSelected
+        ? employees.filter((employee) => sampleSelected.has(employee.id))
+        : employees;
+
+    const answersByStudent = new Map(
+      demographics.map((row) => [row.student_id, row.answers] as const),
+    );
+
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Muestreo");
+    sheet.columns = [
+      { header: "id", key: "id", width: 38 },
+      { header: "nombre", key: "nombre", width: 36 },
+      { header: "departamento", key: "departamento", width: 28 },
+      { header: "puesto", key: "puesto", width: 28 },
+    ];
+    sheet.getRow(1).font = { bold: true };
+
+    for (const employee of rows) {
+      const answers = answersByStudent.get(employee.id);
+      sheet.addRow({
+        id: employee.id,
+        nombre: employee.name,
+        departamento: answers?.departamento?.trim() || "",
+        puesto: answers?.puesto?.trim() || "",
+      });
+    }
+
+    const companySlug = slugify(company.name) || "empresa";
+    const filename = `Muestreo-${companySlug}.xlsx`;
+    return {
+      buffer: Buffer.from(await workbook.xlsx.writeBuffer()),
+      filename,
+    };
   }
 }
 

@@ -75,6 +75,10 @@ companyRoutes.post("/:id/courses/assignments", ...staffAuth, (req, res, next) =>
   companyController.assignCourse(req, res, next),
 );
 
+companyRoutes.get("/:id/forms/results/muestreo-export", ...staffAuth, (req, res, next) =>
+  formController.exportMuestreo(req, res, next),
+);
+
 companyRoutes.get("/:id/forms/results", ...staffAuth, (req, res, next) =>
   formController.companyResults(req, res, next),
 );
