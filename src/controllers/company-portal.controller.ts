@@ -6,7 +6,7 @@ import { findStudentById, findStudentEnrollments, findStudentsPaginated } from "
 import { companyService } from "../services/company.service";
 import { formService } from "../services/form.service";
 import { referralService } from "../services/referral.service";
-import { parseEvaluationYearQuery } from "../validators/form.validator";
+import { parseEvaluationYearQuery, parseSampleOnlyQuery } from "../validators/form.validator";
 import {
   psychologistInputSchema,
   referralYearQuerySchema,
@@ -157,6 +157,21 @@ export class CompanyPortalController {
       res.json(
         await formService.companyResults(companyIdOf(req), parseEvaluationYearQuery(req.query.year)),
       );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async exportMuestreo(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { buffer, filename } = await formService.exportMuestreoExcel(companyIdOf(req), {
+        evaluationYear: parseEvaluationYearQuery(req.query.year),
+        sampleOnly: parseSampleOnlyQuery(req.query.sampleOnly),
+      });
+      res
+        .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        .attachment(filename)
+        .send(buffer);
     } catch (error) {
       next(error);
     }

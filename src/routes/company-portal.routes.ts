@@ -24,6 +24,9 @@ companyPortalRoutes.get("/employees/:studentId/referral", (req, res, next) =>
 companyPortalRoutes.put("/employees/:studentId/referral", (req, res, next) =>
   c.saveEmployeeReferral(req, res, next),
 );
+companyPortalRoutes.get("/forms/results/muestreo-export", (req, res, next) =>
+  c.exportMuestreo(req, res, next),
+);
 companyPortalRoutes.get("/forms/results", (req, res, next) => c.results(req, res, next));
 companyPortalRoutes.get("/forms/:key", (req, res, next) => c.formDefinition(req, res, next));
 companyPortalRoutes.get("/courses", (req, res, next) => c.courses(req, res, next));
